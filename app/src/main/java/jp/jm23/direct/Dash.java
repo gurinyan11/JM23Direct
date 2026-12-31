@@ -107,7 +107,7 @@ final class Dash extends View {
         small(c,x,y,.272f*w,"バッテリー電圧",live?String.format(Locale.US,"%.1f",s.battery):"—","V",-1);
         line(c,.023f*w,h*.865f,.977f*w,h*.865f);
         float bottom=h*.931f;
-        int status=live?MINT:(screen.active || screen.text.contains("/") ? AMBER : SUB);
+        int status=live?(s.partial?AMBER:MINT):(screen.active || screen.text.contains("/") ? AMBER : SUB);
         ink.setStyle(Paint.Style.FILL); ink.setColor(status); c.drawCircle(.046f*w,bottom,6*u,ink);
         text(c,screen.sample!=null&&!live?"受信待ち":screen.text,.065f*w,bottom,22,status,Paint.Align.LEFT,.5f*w);
         text(c,"RX   "+screen.count,.711f*w,bottom,22,FG,Paint.Align.RIGHT,.14f*w);

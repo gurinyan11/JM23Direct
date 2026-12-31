@@ -10,12 +10,22 @@ final class Ecu {
     }
 
     private static final Pattern HEX = Pattern.compile("[0-9A-F]+");
-    static byte[] unpack(String source) throws Invalid {
+    // Includes the 61 00 response bytes. Battery voltage ends at local-data[98].
+    static final int EXPECTED = 0x092;
+    static final int REQUIRED = 2 + 99;
+
+    private static Sample parse(String source) throws Invalid {
         StringBuilder buf = new StringBuilder();
         int length = -1, row = 0;
         boolean single = false;
         String normalized = source.toUpperCase(Locale.US).replace(" ", "").replace("\t", "");
-        for (String line : normalized.split("[\\r\\n]+")) {
+        String[] lines = normalized.split("[\\r\\n]+");
+        int end = lines.length;
+        // Only a separate, terminal BUFFER FULL line can indicate a clipped reply.
+        boolean overflow = end > 0 && lines[end-1].equals("BUFFERFULL");
+        if (overflow) end--;
+        for (int lineIndex=0; lineIndex<end; lineIndex++) {
+            String line=lines[lineIndex];
             if (line.isEmpty()) continue;
             if (row == 0 && !single && length < 0 && line.equals("2100")) continue;
             if (line.startsWith("SEARCHING...")) line = line.substring(12);
@@ -42,33 +52,43 @@ final class Ecu {
                 if (single || row > 0) throw new Invalid("応答の混在");
                 single = true;
             }
-            if ((line.length() & 1) != 0 || !HEX.matcher(line).matches())
+            boolean finalFragment = overflow && lineIndex==end-1 && colon>=0;
+            if ((!finalFragment && (line.length() & 1)!=0) || !HEX.matcher(line).matches())
                 throw new Invalid("16進形式エラー");
             buf.append(line);
         }
         int size = buf.length() / 2;
         if (row > 0 && length < 0) throw new Invalid("応答長なし");
-        if (length >= 0 && length != size)
+        // Discard an unmatched last nibble only in an explicitly truncated numbered
+        // response. Never pad a missing byte, join replies or reuse previous values.
+        boolean partial = overflow && row>0 && length==EXPECTED && buf.length()<length*2;
+        if (overflow && !partial) throw new Invalid("BUFFERFULL");
+        if (!partial && length >= 0 && length != size)
             throw new Invalid("長さ不一致 " + size + "/" + length);
         if (buf.indexOf("7F21") == 0 && size >= 3) throw new Invalid("ECU拒否 " + buf.substring(4,6));
         if (buf.indexOf("6100") != 0) throw new Invalid("61 00 なし");
-        if (size < 101) throw new Invalid("応答不足 " + size + " B");
+        if (size < REQUIRED) throw new Invalid("応答不足 " + size + " B");
+        if (length<0 && size!=EXPECTED) throw new Invalid("応答長不明 " + size + " B");
         byte[] data = new byte[size - 2];
         for (int i = 0; i < data.length; i++) {
             int j = 4 + 2*i;
             data[i] = (byte)Integer.parseInt(buf.substring(j, j+2),16);
         }
-        return data;
+        return new Sample(data, partial, (buf.length() & 1)!=0);
     }
 
     static final class Sample {
+        final boolean partial, halfByte;
+        final int receivedBytes;
         final int map, coolant, intake, speed;
         final double load, battery, rpm, injection;
         private static int u(byte[] b, int i) { return b[i] & 255; }
         private static int word(byte[] b, int i) { return (u(b,i)<<8) + u(b,i+1); }
         // Same offsets, scaling and display limits as JM23 Torque Bridge v12.
-        Sample(byte[] b) throws Invalid {
-            if (b.length < 99) throw new Invalid("データ不足");
+        private Sample(byte[] b, boolean partial, boolean halfByte) throws Invalid {
+            this.partial=partial;
+            this.halfByte=halfByte;
+            receivedBytes=b.length+2;
             rpm = word(b, 35) * 0.25;
             injection = word(b, 23) * 0.001;
             speed = u(b,40);
@@ -81,10 +101,18 @@ final class Ecu {
                     intake > 100 || battery > 20 || injection > 100)
                 throw new Invalid("値が範囲外");
         }
+        String status() {
+            return partial ? "ECU 部分受信  "+receivedBytes+"/"+EXPECTED+" B" : "ECU 完全受信";
+        }
+        String detail() {
+            if (!partial) return "";
+            return "BUFFER FULL "+receivedBytes+"/"+EXPECTED+" bytes"
+                    +(halfByte?" / dropped final nibble":"");
+        }
         String columns() {
             return String.format(Locale.US,"%d,%.3f,%d,%d,%.3f,%.2f,%d,%.3f",
                     map,load,coolant,intake,battery,rpm,speed,injection);
         }
     }
-    static Sample decode(String raw) throws Invalid { return new Sample(unpack(raw)); }
+    static Sample decode(String raw) throws Invalid { return parse(raw); }
 }

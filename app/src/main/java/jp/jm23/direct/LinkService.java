@@ -73,20 +73,26 @@ public final class LinkService extends Service {
         }
         super.onDestroy();
     }
+    private static String describe(Exception error) {
+        String message=error.getMessage();
+        return message==null || message.isEmpty() ? error.getClass().getSimpleName() : message;
+    }
     private final class Session extends Thread implements Protocol.Port {
         private final String address;
         private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         private volatile BluetoothSocket socket;
-        private volatile boolean cancelled;
+        private final CountDownLatch stopRequested = new CountDownLatch(1);
         private InputStream in;
         private OutputStream out;
         private int count;
         private long last;
         private String stage = "Bluetooth";
         Session(String address) { super("jm23-rfcomm"); this.address=address; }
+        public boolean stopping() { return stopRequested.getCount()==0; }
         void cancel() {
-            cancelled=true;
-            interrupt();
+            // Wake the polling delay and break Bluetooth I/O without interrupting
+            // the thread responsible for flushing the CSV end-of-session record.
+            stopRequested.countDown();
             try { timer.execute(this::closeSocket); } catch (RejectedExecutionException ignored) {}
         }
         private void closeSocket() {
@@ -94,10 +100,10 @@ public final class LinkService extends Service {
             if (sock!=null) try { sock.close(); } catch (IOException ignored) {}
         }
         private void check() throws IOException {
-            if (cancelled) throw new IOException("停止");
+            if (stopping()) throw new IOException("停止");
         }
         public void status(String text, Ecu.Sample data) {
-            if (cancelled) return;
+            if (stopping()) return;
             if (data!=null) {
                 count++;
                 last=SystemClock.elapsedRealtime();
@@ -125,7 +131,7 @@ public final class LinkService extends Service {
                 }
                 throw new IOException("応答過大");
             } catch (IOException e) {
-                throw new IOException(cmd+" "+(expired.get() ? "時間切れ" : e.getMessage())
+                throw new IOException(cmd+" "+(expired.get() ? "時間切れ" : describe(e))
                         +(raw.length()==0?"":" / partial="+raw),e);
             } finally { alarm.cancel(false); }
         }
@@ -140,13 +146,14 @@ public final class LinkService extends Service {
             ScheduledFuture<?> alarm=watchdog(14000,expired);
             try { socket.connect(); }
             catch (IOException e) {
-                throw new IOException(expired.get()?"接続時間切れ":"SPP 接続失敗  "+e.getMessage(),e);
+                throw new IOException(expired.get()?"接続時間切れ":"SPP 接続失敗  "+describe(e),e);
             } finally { alarm.cancel(false); }
             in=socket.getInputStream();
             out=socket.getOutputStream();
         }
         private void runTrial(TrialLog log) throws IOException, InterruptedException {
-            log.event("START","v0.1.0 / API "+Build.VERSION.SDK_INT+" / CAN 11-500 / 7E0-7E8");
+            log.event("START","v0.1.1 / API "+Build.VERSION.SDK_INT+" / CAN 11-500 / 7E0-7E8");
+            check();
             connect();
             log.event("SPP_CONNECTED","RFCOMM");
             stage="ELM";
@@ -154,11 +161,11 @@ public final class LinkService extends Service {
             p.initialize();
             stage="ECU";
             int bad=0;
-            while (!cancelled) {
+            while (!stopping()) {
                 boolean ok=p.read();
                 bad=ok?0:bad+1;
                 if (bad>=6) throw new IOException(screen.text+" 連続6回");
-                Thread.sleep(ok?500:1000);
+                if (stopRequested.await(ok?500:1000,TimeUnit.MILLISECONDS)) break;
             }
         }
         @Override public void run() {
@@ -166,12 +173,12 @@ public final class LinkService extends Service {
             try (TrialLog log=new TrialLog(logs(LinkService.this))) {
                 try { runTrial(log); }
                 catch (Exception ex) {
-                    if (!cancelled) {
-                        result=stage+" / "+ex.getMessage();
+                    if (!stopping()) {
+                        result=stage+" / "+describe(ex);
                         log.event("ERROR",stage+" "+ex);
                     }
-                } finally { log.event("STOP",cancelled?"手動停止":result); }
-            } catch (Exception ex) { result="CSV / "+ex.getMessage(); }
+                } finally { log.event("STOP",stopping()?"手動停止":result); }
+            } catch (Exception ex) { result="CSV / "+describe(ex); }
             finally {
                 closeSocket();
                 timer.shutdownNow();

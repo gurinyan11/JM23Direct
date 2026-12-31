@@ -6,6 +6,7 @@ import java.util.Locale;
 final class Protocol {
     interface Port {
         String ask(String command, int timeoutMs) throws IOException;
+        default boolean stopping() { return false; }
         void status(String text, Ecu.Sample sample);
     }
     // TP6 selects this session's CAN protocol without writing the adapter default.
@@ -22,7 +23,7 @@ final class Protocol {
             elapsed = (System.nanoTime()-start)/1000000;
             return s;
         } catch (IOException e) {
-            log.add("IO_ERROR", cmd, (System.nanoTime()-start)/1000000, "", e.toString(), null);
+            if (!port.stopping()) log.add("IO_ERROR", cmd, (System.nanoTime()-start)/1000000, "", e.toString(), null);
             throw e;
         }
     }
@@ -42,8 +43,8 @@ final class Protocol {
         String raw = exchange("2100", 3500);
         try {
             Ecu.Sample sample = Ecu.decode(raw);
-            log.add("RX","2100",elapsed,raw,"",sample);
-            port.status("ECU 受信中", sample);
+            log.add(sample.partial?"RX_PARTIAL":"RX","2100",elapsed,raw,sample.detail(),sample);
+            port.status(sample.status(), sample);
             return true;
         } catch (Ecu.Invalid bad) {
             log.add("INVALID","2100",elapsed,raw,bad.getMessage(),null);
