@@ -10,6 +10,7 @@ public final class CanvasInk implements Instruments.Ink {
     private final Typeface plain=Typeface.create("sans-serif",Typeface.BOLD);
     private final Typeface slant=Typeface.create("sans-serif",Typeface.BOLD_ITALIC);
     private final Instruments panel=new Instruments(this);
+    public void setJapanese(boolean value){panel.setJapanese(value);}
     private Bitmap sprite;
     private int stamp=-1;
     private Canvas c;

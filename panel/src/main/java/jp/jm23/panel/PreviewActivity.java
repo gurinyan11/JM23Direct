@@ -13,6 +13,7 @@ public final class PreviewActivity extends Activity {
     private Cluster cluster;
     private Button drive,tilt,play;
     private boolean automatic, angles, resumed;
+    private boolean japanese=true;
     private int frame;
     private final Runnable pulse=new Runnable(){
         @Override public void run(){
@@ -55,6 +56,7 @@ public final class PreviewActivity extends Activity {
         row.addView(title,new LinearLayout.LayoutParams(0,dp(48),1.5f));
         drive=button(row,"走行",1);tilt=button(row,"傾斜・TPMS",1.55f);
         play=button(row,"自動再生",1.25f);
+        Button language=button(row,"EN",.85f);
         Button reset=button(row,"初期値",1);
         page.addView(row,-1,-2);
         cluster=new Cluster(this);
@@ -64,6 +66,13 @@ public final class PreviewActivity extends Activity {
         tilt.setOnClickListener(v->select(true));
         play.setOnClickListener(v->animatePanel(!automatic));
         reset.setOnClickListener(v->{animatePanel(false);frame=0;cluster.reset();});
+        cluster.ink.setJapanese(japanese);
+        language.setOnClickListener(v->{
+            japanese=!japanese;
+            language.setText(japanese?"EN":"日本語");
+            cluster.ink.setJapanese(japanese);
+            cluster.invalidate();
+        });
         select(false);
     }
     private void select(boolean next){

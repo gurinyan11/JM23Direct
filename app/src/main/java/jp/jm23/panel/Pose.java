@@ -3,7 +3,7 @@ package jp.jm23.panel;
 /** Orthographic view from the right rear. X = right, Y = up, Z = forward.
  * Local roll (positive right down), then pitch (positive nose up). */
 final class Pose {
-    private static final double YAW = Math.toRadians(29), ELEV = Math.toRadians(10);
+    private static final double YAW = Math.toRadians(22), ELEV = Math.toRadians(10);
     private static final double C = Math.cos(YAW), S = Math.sin(YAW);
     private static final double H = Math.cos(ELEV), V = Math.sin(ELEV);
     private double cr, sr, cp, sp;

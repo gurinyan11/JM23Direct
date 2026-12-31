@@ -49,52 +49,93 @@ final class Truck {
             }
         }
     }
+    // Each horizontal section has a flat tailgate, rounded corners and a
+    // shoulder. Taper the glass and roof independently from the lower body.
+    private float[] section;
+    private void band(float y,float w,float z,float f,float radius,int back,int bevel,int side) {
+        float h=radius*.29f;
+        float[] ring={-w,y,f-radius, -w,y,z+radius, -w+h,y,z+h, -w+radius,y,z,
+            w-radius,y,z, w-h,y,z+h, w,y,z+radius, w,y,f-radius,
+            w-h,y,f-h,w-radius,y,f, -w+radius,y,f,-w+h,y,f-h};
+        if(section!=null) for(int i=0;i<12;i++) {
+            int j=i*3,k=(j+3)%36;
+            face(i==3?back:i==6?side:bevel,section[j],section[j+1],section[j+2],
+                 section[k],section[k+1],section[k+2],ring[k],y,ring[k+2],ring[j],y,ring[j+2]);
+        }
+        section=ring;
+    }
+    private void cap(int color) {
+        for(int j=0;j<36;j+=3) {
+            int k=(j+3)%36;
+            face(color,0,section[1],(section[11]+section[29])/2,section[j],section[1],section[j+2],
+                 section[k],section[1],section[k+2]);
+        }
+        section=null;
+    }
+    private void cabin() {
+        band(7,31,-66,37,6,0,0,0);
+        band(11,30,-65.4f,34,6,ICE,LIGHT,CYAN);
+        band(29,27,-61,15,7,ICE,CYAN,SEA);
+        band(34,25,-59,10,7,ICE,LIGHT,CYAN);
+        band(37,22,-56,8,7,LIGHT,LIGHT,ICE);
+        band(38,19,-52,5,6,LIGHT,LIGHT,LIGHT);
+        cap(ICE);
+        // Two shallow roof pressings. Keep the curved rim brighter than the crown.
+        for(int x:new int[]{-15,15})
+            face(LIGHT,x-1,38.3f,-48,x+1,38.3f,-48,x+1,38.3f,2,x-1,38.3f,2);
+        // Rounded backlight and rubber seal, following the rake of the tailgate.
+        for(int i=0;i<=1;i++) {
+            float w=26-i,b=9+1.5f*i,t=33-1.5f*i;
+            int tone=i==0?NIGHT:GLASS;
+            float z=-66.5f-i*.4f;
+            face(tone,-w+2,b,z, w-2,b,z, w,b+2,z+.45f, w-2,t-5,z+4,
+                 w-4,t-2,z+4.8f,w-8,t,z+5.3f,-w+8,t,z+5.3f,-w+4,t-2,z+4.8f,
+                 -w+2,t-5,z+4,-w,b+2,z+.45f);
+        }
+        face(DARK,-23,14,-66.7f,-23,19,-65.5f,-11,30,-63,-5,30,-63);
+        face(DEEP,-22,23,-65,-22,25,-64.6f,-17,30,-63,-14,30,-63);
+        face(DARK,6,12,-67,12,12,-67,22,22,-64.9f,22,28,-63.6f);
+        face(CYAN,-8,33,-61.6f,8,33,-61.6f,7,34,-61,-7,34,-61);
+        // Fixed rear quarter glass, B-pillar, front door and mirror.
+        face(NIGHT,30.6f,11,-57,30.6f,11,-22,26.9f,32,-22,26.9f,32,-47,
+             27.4f,30,-51,28,26,-54);
+        face(NIGHT,30.6f,11,-18,30.6f,11,29,30,15,27,27.3f,30,11,26.9f,32,6,26.9f,32,-18);
+        face(DARK,30.7f,13,-51,30.7f,13,-44,27.5f,30,-28,27.5f,30,-35);
+        face(GLASS,30.7f,13,-16,30.7f,13,25,27.5f,30,7,27.5f,30,-16);
+        face(DARK,31,13,-13,31,13,-6,27.8f,30,8,27.8f,30,1);
+        box(DARK,ICE,CYAN,30,38,10,16,22,26);
+        face(GLASS,32.4f,2,-16,32.4f,2,-8,32.4f,4,-8,32.4f,4,-16);
+        for(int z:new int[]{-20,31}) face(BLUE,33,-12,z,32,7,z,32,7,z+1,33,-12,z+1);
+    }
     Truck() {
-        // Chassis, rocker, shoulder, bonnet.
         box(GLASS,DARK,GLASS,-26,26,-26,-11,-61,62);
-        box(DEEP,ICE,BLUE,-31,31,-17,8,-66,66);
-        box(SEA,LIGHT,CYAN,-31,31,0,8,-66,64);
-        box(BLUE,ICE,ICE,-30,30,8,10,31,64);
-        face(DARK,31,-12,-66,31,-12,66,31,-9,66,31,-9,-66);
-        box(DARK,SEA,DEEP,-32,32,-20,-14,-68,66);
-        box(GLASS,GLASS,NIGHT,-29,29,-24,-20,-58,57);
-        box(GLASS,BLUE,DARK,-33,33,-19,-15,-70,-64);
-        // Greenhouse with a slightly narrower roof and inset glass.
-        face(CYAN,-31,8,-66,31,8,-66,28,36,-62,-28,36,-62);
-        face(SEA,31,8,-66,31,8,34,28,36,13,28,36,-62);
-        face(BLUE,-31,8,34,31,8,34,28,36,13,-28,36,13);
-        box(CYAN,LIGHT,ICE,-28,28,35,38,-62,14);
-        for(int x=-21;x<26;x+=10)
-            face(ICE,x,38.1f,-56,x+2,38.1f,-56,x+2,38.1f,10,x,38.1f,10);
-        face(NIGHT,-27,10,-66.2f,27,10,-66.2f,25,33,-63,-25,33,-63);
-        face(GLASS,-25,12,-66.6f,25,12,-66.6f,23,31,-63.6f,-23,31,-63.6f);
-        face(DARK,-24,14,-67, -24,20,-66, -10,31,-64, -4,31,-64);
-        face(DEEP,-24,23,-66,-24,26,-65.5f,-17,31,-64,-14,31,-64);
-        face(DARK,4,12,-67,12,12,-67,23,22,-65.4f,23,29,-64.4f);
-        rear(ICE,-10,33,20,1.7f,-63.8f);
-        face(NIGHT,31.4f,10,-60,31.4f,10,-24,28.9f,33,-24,28.9f,33,-59);
-        face(NIGHT,31.4f,10,-20,31.4f,10,29,28.9f,33,10,28.9f,33,-20);
-        face(DARK,31.6f,12,-55,31.6f,12,-48,29.4f,31,-29,29.4f,31,-36);
-        face(DARK,31.6f,12,-13,31.6f,12,-4,29.4f,31,9,29.4f,31,0);
-        box(DARK,ICE,CYAN,30,38,9,15,22,26);
-        face(GLASS,31.6f,2,-18,31.6f,2,-10,31.6f,4,-10,31.6f,4,-18);
-        for(int z:new int[]{-22,29}) face(DEEP,31.2f,-13,z,31.2f,8,z,31.2f,8,z+1,31.2f,-13,z+1);
-        for(int x:new int[]{-31,24}) {
-            rear(GLASS,x,-12,7,19,-66.3f);
-            rear(CYAN,x+1,-11,5,7,-66.6f);
-            rear(LIGHT,x+1,-3,5,3,-66.6f);
-            rear(CYAN,x+1,1,5,5,-66.6f);
+        band(-20,30,-65,63,7,0,0,0);
+        band(-17,33,-68,66,7,DARK,DEEP,DARK);
+        band(-13,33,-68,66,7,DEEP,BLUE,DEEP);
+        band(-11,32,-66,65,6,SEA,CYAN,SEA);
+        band(-8,32,-66,65,6,BLUE,SEA,BLUE);
+        band(-3,32,-66,65,6,SEA,CYAN,SEA);
+        band(5,31.8f,-66,64,6,CYAN,ICE,SEA);
+        band(8,31,-66,60,6,ICE,LIGHT,CYAN);
+        cap(ICE);
+        cabin();
+        for(int sign:new int[]{-1,1}) {
+            float x=sign*26;
+            face(GLASS,x-4,-11,-67,x+4,-11,-67,x+4,4,-66,x+2,7,-66,x-2,7,-66,x-4,4,-66);
+            rear(BLUE,x-3,-10,6,6,-67.4f);
+            rear(LIGHT,x-3,-3,6,3,-67.3f);
+            rear(ICE,x-3,1,6,4,-67.1f);
         }
         rear(GLASS,-21,1,8,3,-66.4f);
-        rear(ICE,-8,-19,16,5,-70.4f);
+        rear(ICE,-8,-19,16,5,-68.5f);
         for(int z:new int[]{46,-46}) {
-            // Squared-off fender flare and both wheels.
+            // Arched fender flare and both wheels.
             for(int i=0;i<12;i++) {
                 double t=i*Math.PI/12, n=(i+1)*Math.PI/12;
                 float u=(float)Math.cos(t),v=(float)Math.sin(t);
                 float s=(float)Math.cos(n),w=(float)Math.sin(n);
-                face(DARK,36,-23+16*v,z+16*u,36,-23+16*w,z+16*s,36,-23+19*w,z+19*s,36,-23+19*v,z+19*u);
-                face(BLUE,31,-23+19*v,z+19*u,31,-23+19*w,z+19*s,36,-23+19*w,z+19*s,36,-23+19*v,z+19*u);
+                face(DEEP,36,-23+16*v,z+16*u,36,-23+16*w,z+16*s,36,-23+19*w,z+19*s,36,-23+19*v,z+19*u);
+                face(SEA,31,-23+19*v,z+19*u,31,-23+19*w,z+19*s,36,-23+19*w,z+19*s,36,-23+19*v,z+19*u);
             }
             for(int x:new int[]{-24,35}) {
                 disc(false,NIGHT,NIGHT,x,-23,z,15,11);
@@ -109,9 +150,9 @@ final class Truck {
                 }
             }
         }
-        disc(true,NIGHT,NIGHT,2,1,-78,15,12);
-        disc(true,BLUE,GLASS,2,1,-78.3f,13.6f,1);
-        disc(true,DARK,DARK,2,1,-78.7f,12.5f,1);
+        disc(true,NIGHT,NIGHT,2,1,-78,16,12);
+        disc(true,BLUE,GLASS,2,1,-78.3f,14.8f,1);
+        disc(true,DARK,DARK,2,1,-78.7f,13.3f,1);
         face(DEEP,-10,2,-79, -3,12,-79,8,11,-79,-9,-3,-79);
         rear(ICE,-3,0,10,1,-79.5f);
     }

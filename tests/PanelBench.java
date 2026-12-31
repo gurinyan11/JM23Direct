@@ -5,8 +5,8 @@ public final class PanelBench implements Instruments.Ink {
     private int green, gold;
     public void line(float x,float y,float x2,float y2,float width,int color) {
         check(Math.min(x,x2)>=0 && Math.max(x,x2)<=1200 && Math.min(y,y2)>=0 && Math.max(y,y2)<=490);
-        if(width==16 && color==Instruments.GREEN) green++;
-        if(width==16 && color==Instruments.GOLD) gold++;
+        if(width==Instruments.BAR && color==Instruments.GREEN) green++;
+        if(width==Instruments.BAR && color==Instruments.GOLD) gold++;
     }
     public void text(String s,float x,float y,float size,int color,boolean italic) {}
     public void sprite(int[] p,int rev,int side,float cx,float cy,float size) {
@@ -29,8 +29,11 @@ public final class PanelBench implements Instruments.Ink {
         check(test.green==30 && test.gold==15);
         d.map=250;d.load=100;panel.drive(d);
         check(test.green==90 && test.gold==75);
-        check(Instruments.control(2).equals("CLOSED LOOP"));
-        check(Instruments.control(7).equals("STATE 7"));
+        check(Instruments.control(2,false).equals("CLOSED LOOP"));
+        check(Instruments.control(7,false).equals("STATE 7"));
+        check(Instruments.control(2,true).equals("クローズドループ"));
+        for(Caption key:Caption.values())check(!key.en.isEmpty() && !key.ja.isEmpty());
+        panel.setJapanese(true);panel.drive(d);
         Truck truck=new Truck();
         truck.render(0,0);
         float baseline=truck.hub[3][1]-truck.hub[2][1];

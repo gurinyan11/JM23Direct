@@ -2,6 +2,7 @@ package jp.jm23.panel;
 
 import java.util.Locale;
 import static java.lang.Math.*;
+import static jp.jm23.panel.Caption.*;
 
 /** 1200 x 490 design coordinates. Only display data enters the renderer. */
 public final class Instruments {
@@ -22,10 +23,14 @@ public final class Instruments {
     static final int BLUE=0xff55dcff, CYAN=0xff69fff2, WHITE=0xffe4faff,
         DIM=0xff88aec2, GRID=0xff102644, LINE=0xff376784, OFF=0xff102a38,
         GREEN=0xff8ff56c, GOLD=0xffffbe56;
+    static final int BAR=21;
+    private boolean japanese;
+    public void setJapanese(boolean value){japanese=value;}
+    private String name(Caption key){return key.nameFor(japanese);}
     private final Ink g;
     private Truck car;
     public Instruments(Ink ink) {g=ink;}
-    private void label(String s,float x,float y,float size) {g.text(s,x,y,size,WHITE,true);}
+    private void label(String s,float x,float y,float size) {g.text(s,x,y,size,WHITE,!japanese);}
     private void small(String s,float x,float y,float size) {g.text(s,x,y,size,DIM,false);}
     private void rule(float x,float y,float x2,float y2) {g.line(x,y,x2,y2,1.6f,LINE);}
     private static final int[] FONT={63,6,91,79,102,109,125,7,127,111};
@@ -56,8 +61,8 @@ public final class Instruments {
         int lit=valid?round((t+40)*16f/(max+40)):0;
         for(int i=0;i<16;i++) {
             float y=274-i*13;
-            g.line(x-21,y,x+21,y,10,i<lit?BLUE:OFF);
-            if(i%5==0) rule(x+26,y,x+38,y);
+            g.line(x-26,y,x+26,y,11,i<lit?BLUE:OFF);
+            if(i%5==0) rule(x+31,y,x+41,y);
         }
         digits(valid?""+t:"--",x-7,328,44,valid?CYAN:LINE);
         small("°C",x,373,21);
@@ -65,21 +70,21 @@ public final class Instruments {
     private static float rampX(int i) {return 211+min(i,32)*11+max(0,i-32)*15;}
     private static float rampY(int i) {return 316-min(i,32)*7.75f;}
     private void ramp(float pct,int channel,int color) {
-        float offset=channel*37;
+        float offset=channel*40;
         int lit=round(60*max(0,min(1,pct)));
         for(int i=0;i<60;i++){
             float x=rampX(i),y=rampY(i)+offset;
             float dx=rampX(i+1)-x,dy=rampY(i+1)-rampY(i);
-            if(i<lit) g.line(x,y,x+dx,y+dy,24,color&0xffffff|0x24000000);
-            g.line(x+dx*.08f,y+dy*.08f,x+dx*.92f,y+dy*.92f,16,i<lit?color:OFF);
+            if(i<lit) g.line(x,y,x+dx,y+dy,BAR+7,color&0xffffff|0x24000000);
+            g.line(x+dx*.08f,y+dy*.08f,x+dx*.92f,y+dy*.92f,BAR,i<lit?color:OFF);
             if(i%6==0 || i==59){
                 float d=channel==0?-1:1;
-                rule(x,y+d*12,x,y+d*19);
+                rule(x,y+d*14,x,y+d*20);
             }
         }
     }
     private void value(float x,String label,String value,String unit,int color) {
-        g.text(label,x-83,54,23,color,true);
+        g.text(label,x-83,54,23,color,!japanese);
         digits(value,x-83,104,47,color);
         small(unit,x-83,152,19);
     }
@@ -87,11 +92,11 @@ public final class Instruments {
         boolean ok=d!=null;
         for(int x=200;x<=1000;x+=40) g.line(x,27,x,376,1,GRID);
         for(int y=36;y<=376;y+=40) g.line(200,y,1000,y,1,GRID);
-        temp(92,"INTAKE",ok?d.intake:0,100,ok);
-        temp(1108,"COOLANT",ok?d.coolant:0,130,ok);
+        temp(92,name(INTAKE),ok?d.intake:0,100,ok);
+        temp(1108,name(COOLANT),ok?d.coolant:0,130,ok);
         rule(172,55,172,357); rule(1028,55,1028,357);
-        value(335,"MAP",ok?""+d.map:"---","kPa",ok?GREEN:LINE);
-        value(463,"LOAD",ok?""+d.load:"---","%",ok?GOLD:LINE);
+        value(335,name(MAP),ok?""+d.map:"---","kPa",ok?GREEN:LINE);
+        value(463,name(LOAD),ok?""+d.load:"---","%",ok?GOLD:LINE);
         ramp(ok?(d.map-20)/180f:0,0,GREEN);
         ramp(ok?d.load/100f:0,1,GOLD);
         small("20",191,287,17); small("200",982,37,17);
@@ -99,36 +104,36 @@ public final class Instruments {
         // Open brackets echo the vacuum fluorescent cluster without enclosing gauges.
         rule(590,174,710,174); rule(590,174,590,200);
         rule(964,338,964,309); rule(964,338,847,338);
-        label("RANGE",582,255,27);
+        label(name(RANGE),578,255,26);
         g.line(536,228,585,228,4,ok?GREEN:LINE);
         digits(ok?d.range:"---",788,254,109,ok&&!d.range.contains("-")?BLUE:LINE);
         small("km",941,292,27);
         rule(32,402,1168,402);
-        label("AVG",65,449,21);
+        label(name(AVG),64,449,japanese?18:21);
         digits(ok?d.economy:"--.-",167,449,39,ok&&!d.economy.contains("-")?CYAN:LINE);
         small("km/L",270,458,19);
-        label("CONTROL 1",405,431,20);
-        g.text(ok?control(d.control):"—",405,466,23,ok?CYAN:LINE,false);
-        label("BAT",582,449,21);
+        label(name(CONTROL),405,431,20);
+        g.text(ok?control(d.control,japanese):"—",405,466,23,ok?CYAN:LINE,false);
+        label(name(BAT),582,449,21);
         digits(ok?String.format(Locale.US,"%.1f",d.volts):"--.-",683,449,39,ok?CYAN:LINE);
         small("V",754,458,21);
-        label("ODO",859,449,21);
+        label(name(ODO),850,449,japanese?18:21);
         digits(ok?d.odo:"------",1001,449,37,ok&&!d.odo.contains("-")?CYAN:LINE);
         small("km",1138,458,20);
     }
-    static String control(int state) {
+    static String control(int state,boolean japanese) {
         switch(state) {
-            case 1: return "OPEN LOOP";
-            case 2: return "CLOSED LOOP";
-            case 4: return "CUT / LOAD";
-            case 8: return "OPEN FAULT";
-            case 16: return "CLOSED FAULT";
-            default: return "STATE "+state;
+            case 1: return OPEN.nameFor(japanese);
+            case 2: return CLOSED.nameFor(japanese);
+            case 4: return CUT.nameFor(japanese);
+            case 8: return OPEN_FAIL.nameFor(japanese);
+            case 16: return CLOSED_FAIL.nameFor(japanese);
+            default: return STATE.nameFor(japanese)+state;
         }
     }
     private void axis(float x,String name,int angle,String neg,String pos) {
         label(name,x-142,439,27);
-        g.text(angle==0?"":angle>0?pos:neg,x-50,439,25,GREEN,true);
+        g.text(angle==0?"":angle>0?pos:neg,x-50,439,25,GREEN,!japanese);
         digits(""+abs(angle),x+30,439,47,BLUE);
         g.text("°",x+82,425,31,BLUE,false);
         for(int j=-4;j<=4;j++) {
@@ -138,7 +143,7 @@ public final class Instruments {
         float v=x+177+3.6f*max(-20,min(20,angle));
         g.line(v,416,v,429,7,GOLD);
     }
-    private static final String[] TIRES={"FL","FR","RL","RR"};
+    private static final Caption[] TIRES={FL,FR,RL,RR};
     public void tilt(Attitude d) {
         if(car==null) car=new Truck();
         car.render(d.roll,d.pitch);
@@ -152,14 +157,15 @@ public final class Instruments {
             rule(hx,hy,bend,y+26);
             rule(bend,y+26,x-sign*118,y+26);
             g.line(bend-3,y+26,bend+3,y+26,6,CYAN);
-            label(TIRES[i],x-84,y-52,25);
+            label(name(TIRES[i]),x-82,y-52,24);
             digits(d.pressure[i],x-31,y+3,58,CYAN);
             small("bar",x+83,y+16,23);
-            g.text(d.temp[i]+" °C",x+63,y-52,24,WHITE,false);
+            digits(d.temp[i],x+39,y-52,26,WHITE);
+            small("°C",x+84,y-52,20);
         }
         g.sprite(car.pixels,car.revision,Truck.SIZE,600,193,Truck.SIZE*zoom);
         rule(32,393,1168,393);
-        axis(275,"ROLL",d.roll,"L","R");
-        axis(857,"PITCH",d.pitch,"DN","UP");
+        axis(275,name(ROLL),d.roll,name(LEFT),name(RIGHT));
+        axis(857,name(PITCH),d.pitch,name(DOWN),name(UP));
     }
 }
