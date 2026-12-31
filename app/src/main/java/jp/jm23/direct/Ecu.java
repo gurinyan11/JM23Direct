@@ -83,7 +83,7 @@ final class Ecu {
     static final class Sample {
         final boolean overflow, partial, halfByte;
         final int receivedBytes;
-        final int map, coolant, intake, speed;
+        final int map, coolant, intake, speed, control1;
         final double load, battery, rpm, injection;
         private static int u(byte[] b, int i) { return b[i] & 255; }
         private static int word(byte[] b, int i) { return (u(b,i)<<8) + u(b,i+1); }
@@ -93,6 +93,7 @@ final class Ecu {
             this.partial=partial;
             this.halfByte=halfByte;
             receivedBytes=b.length+2;
+            control1 = u(b,15); // JM23 BridgeService.extractControl1, after 61 00
             rpm = word(b, 35) * 0.25;
             injection = word(b, 23) * 0.001;
             speed = u(b,40);

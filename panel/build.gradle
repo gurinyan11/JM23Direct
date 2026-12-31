@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'jp.jm23.panel'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'jp.jm23.direct.panel'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1'
+    }
+    // Only the instrument renderer is shared. No service, ECU, CSV or Bluetooth.
+    sourceSets.main.java.srcDir '../app/src/main/java/jp/jm23/panel'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    applicationVariants.all { variant ->
+        variant.outputs.all { outputFileName = "JM23Panel-v${variant.versionName}-${variant.buildType.name}.apk" }
+    }
+}

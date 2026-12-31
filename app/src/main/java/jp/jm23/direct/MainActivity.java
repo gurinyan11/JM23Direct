@@ -74,6 +74,12 @@ public final class MainActivity extends Activity {
         heading.setLetterSpacing(.07f); heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setSingleLine(); heading.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,2);
         row.addView(heading,new LinearLayout.LayoutParams(0,dp(42),1));
+        Button meter=action(row,"VFD",68);
+        meter.setOnClickListener(v->{
+            boolean enabled=!v.isSelected();
+            v.setSelected(enabled); dash.showVfd(enabled);
+            meter.setText(enabled?"標準":"VFD");
+        });
         logs=action(row,"ログ",86); link=action(row,"接続",94);
         style(link,0xFF137E70,0);
         page.addView(row,-1,-2);

@@ -17,7 +17,7 @@ public class Bench {
     static String compact() {
         // Synthetic 0x92-byte reply, including 61 00.
         byte[] d=new byte[146];
-        d[0]=0x61; d[2+23]=0x0b; d[2+24]=(byte)0xb8;
+        d[0]=0x61; d[2+15]=2; d[2+23]=0x0b; d[2+24]=(byte)0xb8;
         d[2+34]=71; d[2+35]=0x0c; d[2+36]=(byte)0x80; d[2+40]=58;
         d[2+41]=52; d[2+42]=127; d[2+43]=64;
         d[2+97]=0x37; d[2+98]=0x14;
@@ -54,6 +54,7 @@ public class Bench {
     public static void main(String[] args)throws Exception {
         String h=compact(),raw=rows(h);
         Ecu.Sample s=Ecu.decode(raw);
+        ok(s.control1==2,"control 1 at data[15]");
         ok(s.rpm==800 && s.injection==3 && s.speed==58,"rpm / injection / speed");
         ok(s.map==52 && Math.round(s.load)==28,"MAP / load");
         ok(s.coolant==87 && s.intake==24 && Math.abs(s.battery-14.1)<.0001,"ECT / IAT / V");

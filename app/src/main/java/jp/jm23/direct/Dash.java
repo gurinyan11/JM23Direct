@@ -1,6 +1,8 @@
 package jp.jm23.direct;
 
 import android.content.Context;
+import jp.jm23.panel.CanvasInk;
+import jp.jm23.panel.Instruments;
 import android.graphics.*;
 import android.text.TextUtils;
 import android.text.TextPaint;
@@ -15,6 +17,10 @@ final class Dash extends View {
     private final RectF rect=new RectF();
     private LinkService.Screen screen=LinkService.screen;
     private boolean live;
+    private boolean vfd;
+    private final CanvasInk cluster=new CanvasInk();
+    private final Instruments.Drive readings=new Instruments.Drive();
+    void showVfd(boolean enabled) { vfd=enabled; invalidate(); }
     private float unit;
     private float mapNow,loadNow;
     private final Typeface digits=Typeface.create("sans-serif-medium",Typeface.NORMAL);
@@ -83,28 +89,37 @@ final class Dash extends View {
         unit=Math.min(w/1130f,h/510f);
         float u=unit;
         Ecu.Sample s=live?screen.rx.sample:null;
-        if (s!=null) {
+        if (s!=null && !vfd) {
             mapNow+=(s.map-mapNow)*.24f; loadNow+=(s.load-loadNow)*.24f;
             if (Math.abs(s.map-mapNow)+Math.abs(s.load-loadNow)>.12) postInvalidateOnAnimation();
         }
-        float r=Math.min(.133f*w,.269f*h), cy=h*.326f;
-        line(c,.023f*w,1,.977f*w,1);
-        arc(c,.183f*w,cy,r,"吸気の絶対圧",live?""+s.map:"—","kPa",20,200,mapNow);
-        arc(c,.502f*w,cy,r,"エンジン負荷",live?""+Math.round(s.load):"—","%",0,100,loadNow);
-        float x=.709f*w;
-        text(c,"航続距離",x,h*.122f,22,SUB,Paint.Align.LEFT,w*.25f);
-        text(c,"—",x,h*.225f,56,MUTED,Paint.Align.LEFT,w*.15f);
-        text(c,"km",x+105*u,h*.235f,22,SUB,Paint.Align.LEFT,w*.1f);
-        line(c,x,h*.306f,.947f*w,h*.306f);
-        text(c,"平均燃費",x,h*.37f,22,SUB,Paint.Align.LEFT,w*.25f);
-        text(c,"—",x,h*.459f,44,MUTED,Paint.Align.LEFT,w*.13f);
-        text(c,"km/L",x+105*u,h*.464f,22,SUB,Paint.Align.LEFT,w*.12f);
-        text(c,"燃料積算未接続",x,h*.553f,18,MUTED,Paint.Align.LEFT,w*.27f);
-        line(c,.047f*w,h*.622f,.953f*w,h*.622f);
-        float y=h*.693f;
-        small(c,.058f*w,y,.249f*w,"水温",live?""+s.coolant:"—","°C",live?(s.coolant+40)/170f:0);
-        small(c,.379f*w,y,.249f*w,"吸気温",live?""+s.intake:"—","°C",live?(s.intake+40)/140f:0);
-        small(c,x,y,.272f*w,"バッテリー電圧",live?String.format(Locale.US,"%.1f",s.battery):"—","V",-1);
+        if(vfd) {
+            if(s!=null) {
+                readings.map=s.map; readings.load=(int)Math.round(s.load);
+                readings.coolant=s.coolant; readings.intake=s.intake;
+                readings.volts=s.battery; readings.control=s.control1;
+            }
+            cluster.draw(c,getWidth(),(int)(h*.865f),s==null?null:readings,null);
+        } else {
+            float r=Math.min(.133f*w,.269f*h), cy=h*.326f;
+            line(c,.023f*w,1,.977f*w,1);
+            arc(c,.183f*w,cy,r,"吸気の絶対圧",live?""+s.map:"—","kPa",20,200,mapNow);
+            arc(c,.502f*w,cy,r,"エンジン負荷",live?""+Math.round(s.load):"—","%",0,100,loadNow);
+            float x=.709f*w;
+            text(c,"航続距離",x,h*.122f,22,SUB,Paint.Align.LEFT,w*.25f);
+            text(c,"—",x,h*.225f,56,MUTED,Paint.Align.LEFT,w*.15f);
+            text(c,"km",x+105*u,h*.235f,22,SUB,Paint.Align.LEFT,w*.1f);
+            line(c,x,h*.306f,.947f*w,h*.306f);
+            text(c,"平均燃費",x,h*.37f,22,SUB,Paint.Align.LEFT,w*.25f);
+            text(c,"—",x,h*.459f,44,MUTED,Paint.Align.LEFT,w*.13f);
+            text(c,"km/L",x+105*u,h*.464f,22,SUB,Paint.Align.LEFT,w*.12f);
+            text(c,"燃料積算未接続",x,h*.553f,18,MUTED,Paint.Align.LEFT,w*.27f);
+            line(c,.047f*w,h*.622f,.953f*w,h*.622f);
+            float y=h*.693f;
+            small(c,.058f*w,y,.249f*w,"水温",live?""+s.coolant:"—","°C",live?(s.coolant+40)/170f:0);
+            small(c,.379f*w,y,.249f*w,"吸気温",live?""+s.intake:"—","°C",live?(s.intake+40)/140f:0);
+            small(c,x,y,.272f*w,"バッテリー電圧",live?String.format(Locale.US,"%.1f",s.battery):"—","V",-1);
+        }
         line(c,.023f*w,h*.865f,.977f*w,h*.865f);
         float bottom=h*.931f;
         int status=live?(s.overflow || screen.rx.holding ? AMBER : MINT):(screen.active || screen.text.contains("/") ? AMBER : SUB);
