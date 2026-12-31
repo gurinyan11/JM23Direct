@@ -4,5 +4,5 @@ cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 src=app/src/main/java/jp/jm23/direct
-javac -encoding UTF-8 -d "$dir" "$src/Ecu.java" "$src/Protocol.java" "$src/TrialLog.java" tests/Bench.java
+javac -encoding UTF-8 -d "$dir" "$src/Ecu.java" "$src/Reception.java" "$src/Protocol.java" "$src/TrialLog.java" tests/Bench.java
 java -cp "$dir" jp.jm23.direct.Bench

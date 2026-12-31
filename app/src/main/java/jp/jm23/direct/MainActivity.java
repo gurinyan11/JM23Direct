@@ -90,11 +90,15 @@ public final class MainActivity extends Activity {
         logs.setOnClickListener(v->listLogs());
         dash.setOnClickListener(v->{
             LinkService.Screen s=LinkService.screen;
-            String m=s.text+"\n有効応答  "+s.count+" 回";
-            if (s.last!=0) m+="\n最終受信から  "+(SystemClock.elapsedRealtime()-s.last)/1000+" 秒";
+            Reception rx=s.rx;
+            String m=s.caption()+"\n有効応答  "+rx.count()+" 回"
+                    +"\n完全  "+rx.clean+"　146 B 警告  "+rx.warned
+                    +"\n部分  "+rx.partial+"　無効  "+rx.invalid;
+            if (rx.elapsed>=0) m+="\n直近の応答時間  "+rx.elapsed+" ms";
+            if (rx.count()!=0) m+="\n最終有効受信から  "+(SystemClock.elapsedRealtime()-rx.last)+" ms";
             if (s.live()) m+=String.format(Locale.US,"\n回転数  %.0f rpm\n噴射時間  %.3f ms\n車速  %d km/h",
-                    s.sample.rpm,s.sample.injection,s.sample.speed);
-            new AlertDialog.Builder(this).setTitle("通信状態").setMessage(m)
+                    rx.sample.rpm,rx.sample.injection,rx.sample.speed);
+            new AlertDialog.Builder(this).setTitle("通信状態（タップ時点）").setMessage(m)
                     .setPositiveButton("閉じる",null).show();
         });
     }
@@ -106,7 +110,7 @@ public final class MainActivity extends Activity {
     }
     private void note(String s) { Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
     private void blocked(String reason) {
-        LinkService.screen=new LinkService.Screen(false,"BT / "+reason,null,0,0);
+        LinkService.screen=new LinkService.Screen(false,"BT / "+reason,Reception.EMPTY);
         note(reason);
         new Thread(()->{
             try (TrialLog log=new TrialLog(LinkService.logs(this))) {

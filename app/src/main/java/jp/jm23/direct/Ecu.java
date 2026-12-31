@@ -21,7 +21,7 @@ final class Ecu {
         String normalized = source.toUpperCase(Locale.US).replace(" ", "").replace("\t", "");
         String[] lines = normalized.split("[\\r\\n]+");
         int end = lines.length;
-        // Only a separate, terminal BUFFER FULL line can indicate a clipped reply.
+        // Only a separate, terminal BUFFER FULL line can flag overflow.
         boolean overflow = end > 0 && lines[end-1].equals("BUFFERFULL");
         if (overflow) end--;
         for (int lineIndex=0; lineIndex<end; lineIndex++) {
@@ -57,13 +57,16 @@ final class Ecu {
                 throw new Invalid("16進形式エラー");
             buf.append(line);
         }
-        int size = buf.length() / 2;
         if (row > 0 && length < 0) throw new Invalid("応答長なし");
         // Discard an unmatched last nibble only in an explicitly truncated numbered
         // response. Never pad a missing byte, join replies or reuse previous values.
-        boolean partial = overflow && row>0 && length==EXPECTED && buf.length()<length*2;
-        if (overflow && !partial) throw new Invalid("BUFFERFULL");
-        if (!partial && length >= 0 && length != size)
+        // BUFFER FULL can follow the final *complete* row too. Check exact
+        // digit count before division so an extra nibble cannot pass as 146 B.
+        if (overflow && (row == 0 || length != EXPECTED || buf.length() > EXPECTED * 2))
+            throw new Invalid("BUFFERFULL");
+        boolean partial = overflow && buf.length() < EXPECTED * 2;
+        int size = buf.length() / 2;
+        if (!partial && length >= 0 && (length != EXPECTED || length != size))
             throw new Invalid("長さ不一致 " + size + "/" + length);
         if (buf.indexOf("7F21") == 0 && size >= 3) throw new Invalid("ECU拒否 " + buf.substring(4,6));
         if (buf.indexOf("6100") != 0) throw new Invalid("61 00 なし");
@@ -74,18 +77,19 @@ final class Ecu {
             int j = 4 + 2*i;
             data[i] = (byte)Integer.parseInt(buf.substring(j, j+2),16);
         }
-        return new Sample(data, partial, (buf.length() & 1)!=0);
+        return new Sample(data, overflow, partial, (buf.length() & 1)!=0);
     }
 
     static final class Sample {
-        final boolean partial, halfByte;
+        final boolean overflow, partial, halfByte;
         final int receivedBytes;
         final int map, coolant, intake, speed;
         final double load, battery, rpm, injection;
         private static int u(byte[] b, int i) { return b[i] & 255; }
         private static int word(byte[] b, int i) { return (u(b,i)<<8) + u(b,i+1); }
         // Same offsets, scaling and display limits as JM23 Torque Bridge v12.
-        private Sample(byte[] b, boolean partial, boolean halfByte) throws Invalid {
+        private Sample(byte[] b, boolean overflow, boolean partial, boolean halfByte) throws Invalid {
+            this.overflow=overflow;
             this.partial=partial;
             this.halfByte=halfByte;
             receivedBytes=b.length+2;
@@ -101,11 +105,16 @@ final class Ecu {
                     intake > 100 || battery > 20 || injection > 100)
                 throw new Invalid("値が範囲外");
         }
+        String event() {
+            if (partial) return "RX_PARTIAL";
+            return overflow ? "RX_FULL_WARN" : "RX";
+        }
         String status() {
+            if (overflow && !partial) return "ECU 146/146 B  (BUFFER FULL)";
             return partial ? "ECU 部分受信  "+receivedBytes+"/"+EXPECTED+" B" : "ECU 完全受信";
         }
         String detail() {
-            if (!partial) return "";
+            if (!overflow) return "";
             return "BUFFER FULL "+receivedBytes+"/"+EXPECTED+" bytes"
                     +(halfByte?" / dropped final nibble":"");
         }

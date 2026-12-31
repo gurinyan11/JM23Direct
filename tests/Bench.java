@@ -37,15 +37,19 @@ public class Bench {
     static class Fake implements Protocol.Port {
         String input=rows(compact()), fail="";
         int rx=0;
+        long now=100, first;
+        Reception last;
+        public long nowMs() { return now; }
+        public long firstByteMs() { return first; }
         List<String> tx=new ArrayList<>();
         public String ask(String c,int ms) throws IOException {
-            tx.add(c);
+            tx.add(c); first=now+30; now+=180;
             if(c.equals(fail))return "?\r";
             if(c.equals("ATZ"))return "ATZ\r\rELM327 v1.5\r";
             if(c.equals("ATE0"))return "ATE0\rOK\r";
             return c.equals("2100")?input:"OK\r";
         }
-        public void status(String s,Ecu.Sample val) { if(val!=null)rx++; }
+        public void status(String s,Reception val) { last=val; rx=val.count(); }
     }
     public static void main(String[] args)throws Exception {
         String h=compact(),raw=rows(h);
@@ -57,8 +61,31 @@ public class Bench {
         ok(Ecu.decode(raw.replace("2100\r\n","SEARCHING...\r")).rpm==800,"searching");
         reject(raw.replaceFirst("1:","2:"),"行抜け");
         reject(raw.replace("092","091"),"長さ不一致");
+        reject(rows(h.substring(0,290)).replace("092","091"),"長さ不一致");
         reject(raw.substring(0,raw.length()-3),"長さ不一致");
-        reject(raw+"BUFFER FULL\r","BUFFERFULL");
+        String full=raw+"BUFFER FULL\r\r";
+        Ecu.Sample flagged=Ecu.decode(full);
+        ok(flagged.overflow && !flagged.partial && !flagged.halfByte && flagged.receivedBytes==146 &&
+                flagged.columns().equals(s.columns()) && flagged.event().equals("RX_FULL_WARN") &&
+                flagged.status().contains("BUFFER FULL"),"complete payload with terminal warning");
+        reject(h+"\rBUFFER FULL\r","BUFFERFULL");
+        reject("092\r"+h+"\rBUFFER FULL\r","BUFFERFULL");
+        reject(full.replace("092","091"),"BUFFERFULL");
+        reject(full.replace("092\r",""),"応答長なし");
+        reject(full.replaceFirst("1:","2:"),"行抜け");
+        reject(full.replaceFirst("6100","6200"),"61 00 なし");
+        reject(full.replaceFirst("1: 00","1: "),"途中の行");
+        reject(full.replaceFirst("1: 00","1: XX"),"16進形式");
+        reject(rows(h+"0")+"BUFFER FULL\r","BUFFERFULL");
+        reject(full+"NO DATA\r","BUFFERFULL");
+        reject(rows(h.substring(0,74)+"FFFF"+h.substring(78))+"BUFFER FULL\r","範囲外");
+        ok(!Reception.EMPTY.next(null,100,40).holding,"cannot hold before first good sample");
+        Reception old=Reception.EMPTY.next(flagged,100,40);
+        Reception held=old.next(null,500,70).next(null,2200,90);
+        ok(held.holding && held.sample==flagged && held.last==100 && held.count()==1 &&
+                held.invalid==2 && held.fresh(2599) && !held.fresh(2600),"held value expires at 2.5 s");
+        ok(held.next(null,2600,80).sample==null,"invalid cannot extend hold");
+        ok(!held.next(s,2300,20).holding,"valid update ends hold");
         reject("NO DATA\r","NODATA");
         reject("7F 21 12","拒否");
         reject(h.substring(0,200),"不足");
@@ -108,15 +135,24 @@ public class Bench {
             ok(p.read() && fake.rx==3,"partial increments valid count");
             fake.input=raw;
             ok(p.read() && fake.rx==4,"complete after partial");
+            fake.input=full;
+            ok(p.read() && fake.rx==5 && fake.last.clean==3 && fake.last.partial==1 &&
+                    fake.last.warned==1 && fake.last.invalid==1,"warning uses normal success path");
             fake.fail="ATSH7E0";
             try {p.initialize(); throw new AssertionError("bad init");}
             catch(IOException expected) { ok(expected.getMessage().contains(fake.fail),"failed setup stops"); }
         }
         List<String> lines=Files.readAllLines(file.toPath());
-        ok(lines.stream().allMatch(l->l.split(",",-1).length==14),"14 CSV fields");
-        ok(lines.stream().anyMatch(l->l.contains(",RX,2100,")&&l.contains("\\r")&&l.endsWith(s.columns())),"CSV raw + values");
+        ok(lines.stream().allMatch(l->l.split(",",-1).length==17),"17 CSV fields");
+        ok(lines.stream().anyMatch(l->l.contains(",RX,2100,")&&l.contains("\\r")&&l.contains(","+s.columns()+",")),"CSV raw + values");
         ok(lines.stream().anyMatch(l->l.contains(",INVALID,2100,")),"CSV rejection");
-        ok(lines.stream().anyMatch(l->l.contains(",RX_PARTIAL,2100,") && l.contains("BUFFER FULL") && l.contains("143/146") && l.endsWith(s.columns())),"partial log");
+        ok(lines.stream().anyMatch(l->l.contains(",RX_PARTIAL,2100,") && l.contains("BUFFER FULL") && l.contains("143/146") && l.contains(","+s.columns()+",")),"partial log");
+        ok(lines.stream().anyMatch(l->l.contains(",RX_FULL_WARN,2100,") &&
+                l.contains("146/146") && l.endsWith(s.columns()+",30,150,180")),"warning timing and data");
+        ok(lines.stream().anyMatch(l->l.contains(",INVALID,2100,") &&
+                l.endsWith(",,,,,,,,,30,150,")),"no stale CSV values");
+        ok(lines.stream().anyMatch(l->l.contains(",RX,2100,") &&
+                l.endsWith(s.columns()+",30,150,360")),"valid interval includes invalid exchange");
         File interrupted;
         try (TrialLog log=new TrialLog(dir)) {
             interrupted=log.file;

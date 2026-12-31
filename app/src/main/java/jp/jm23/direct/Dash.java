@@ -24,7 +24,7 @@ final class Dash extends View {
     void update(LinkService.Screen next) {
         boolean ok=next.live();
         if (screen==next && live==ok) return;
-        if (ok && !live) { mapNow=next.sample.map; loadNow=(float)next.sample.load; }
+        if (ok && !live) { mapNow=next.rx.sample.map; loadNow=(float)next.rx.sample.load; }
         screen=next; live=ok; invalidate();
     }
     private void line(Canvas c,float x1,float y1,float x2,float y2) {
@@ -82,7 +82,7 @@ final class Dash extends View {
         if (w<=0 || h<=0) return;
         unit=Math.min(w/1130f,h/510f);
         float u=unit;
-        Ecu.Sample s=live?screen.sample:null;
+        Ecu.Sample s=live?screen.rx.sample:null;
         if (s!=null) {
             mapNow+=(s.map-mapNow)*.24f; loadNow+=(s.load-loadNow)*.24f;
             if (Math.abs(s.map-mapNow)+Math.abs(s.load-loadNow)>.12) postInvalidateOnAnimation();
@@ -107,10 +107,10 @@ final class Dash extends View {
         small(c,x,y,.272f*w,"バッテリー電圧",live?String.format(Locale.US,"%.1f",s.battery):"—","V",-1);
         line(c,.023f*w,h*.865f,.977f*w,h*.865f);
         float bottom=h*.931f;
-        int status=live?(s.partial?AMBER:MINT):(screen.active || screen.text.contains("/") ? AMBER : SUB);
+        int status=live?(s.overflow || screen.rx.holding ? AMBER : MINT):(screen.active || screen.text.contains("/") ? AMBER : SUB);
         ink.setStyle(Paint.Style.FILL); ink.setColor(status); c.drawCircle(.046f*w,bottom,6*u,ink);
-        text(c,screen.sample!=null&&!live?"受信待ち":screen.text,.065f*w,bottom,22,status,Paint.Align.LEFT,.5f*w);
-        text(c,"RX   "+screen.count,.711f*w,bottom,22,FG,Paint.Align.RIGHT,.14f*w);
+        text(c,screen.caption(),.065f*w,bottom,22,status,Paint.Align.LEFT,.5f*w);
+        text(c,"RX   "+screen.rx.count(),.711f*w,bottom,22,FG,Paint.Align.RIGHT,.14f*w);
         text(c,live?Math.round(s.rpm)+"  rpm":"—  rpm",.947f*w,bottom,24,FG,Paint.Align.RIGHT,.22f*w);
     }
 }

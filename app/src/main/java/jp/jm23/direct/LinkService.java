@@ -17,15 +17,17 @@ public final class LinkService extends Service {
     static final class Screen {
         final boolean active;
         final String text;
-        final Ecu.Sample sample;
-        final int count;
-        final long last;
-        Screen(boolean a, String t, Ecu.Sample s, int n, long time) {
-            active=a; text=t; sample=s; count=n; last=time;
+        final Reception rx;
+        Screen(boolean active, String text, Reception rx) {
+            this.active=active; this.text=text; this.rx=rx;
         }
-        boolean live() { return active && sample!=null && SystemClock.elapsedRealtime()-last < 2500; }
+        boolean live() { return active && rx.fresh(SystemClock.elapsedRealtime()); }
+        String caption() {
+            if (active && rx.sample!=null && !live()) return "受信待ち";
+            return active && rx.holding ? "前回値を表示中  /  "+text : text;
+        }
     }
-    static volatile Screen screen = new Screen(false,"未接続",null,0,0);
+    static volatile Screen screen = new Screen(false,"未接続",Reception.EMPTY);
     private static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private final Handler main = new Handler(Looper.getMainLooper());
     private Session session;
@@ -38,7 +40,7 @@ public final class LinkService extends Service {
         if (input==null || STOP.equals(input.getAction())) {
             if (session!=null) {
                 session.cancel();
-                screen = new Screen(true,"切断中",null,screen.count,screen.last);
+                screen = new Screen(true,"切断中",screen.rx);
             } else stopSelf(id);
             return START_NOT_STICKY;
         }
@@ -55,11 +57,11 @@ public final class LinkService extends Service {
                     .setOngoing(true).setContentIntent(open)
                     .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"切断",stop).build())
                     .build());
-            screen = new Screen(true,"Bluetooth 接続中",null,0,0);
+            screen = new Screen(true,"Bluetooth 接続中",Reception.EMPTY);
             session = new Session(input.getStringExtra("address"));
             session.start();
         } catch (RuntimeException error) {
-            screen = new Screen(false,"開始失敗  /  "+error.getClass().getSimpleName(),null,0,0);
+            screen = new Screen(false,"開始失敗  /  "+error.getClass().getSimpleName(),Reception.EMPTY);
             session=null;
             stopSelf(id);
         }
@@ -69,7 +71,7 @@ public final class LinkService extends Service {
         if (session!=null) {
             session.cancel();
             session=null;
-            screen=new Screen(false,"停止",null,screen.count,screen.last);
+            screen=new Screen(false,"停止",screen.rx);
         }
         super.onDestroy();
     }
@@ -84,8 +86,8 @@ public final class LinkService extends Service {
         private final CountDownLatch stopRequested = new CountDownLatch(1);
         private InputStream in;
         private OutputStream out;
-        private int count;
-        private long last;
+        private Reception rx=Reception.EMPTY;
+        private long firstByte;
         private String stage = "Bluetooth";
         Session(String address) { super("jm23-rfcomm"); this.address=address; }
         public boolean stopping() { return stopRequested.getCount()==0; }
@@ -102,13 +104,12 @@ public final class LinkService extends Service {
         private void check() throws IOException {
             if (stopping()) throw new IOException("停止");
         }
-        public void status(String text, Ecu.Sample data) {
+        public long nowMs() { return SystemClock.elapsedRealtime(); }
+        public long firstByteMs() { return firstByte; }
+        public void status(String text, Reception next) {
             if (stopping()) return;
-            if (data!=null) {
-                count++;
-                last=SystemClock.elapsedRealtime();
-            }
-            screen=new Screen(true,text,data,count,last);
+            rx=next;
+            screen=new Screen(true,text,rx);
         }
         // Closing a BluetoothSocket interrupts blocking connect/read on Android.
         private ScheduledFuture<?> watchdog(int duration, AtomicBoolean expired) {
@@ -116,6 +117,7 @@ public final class LinkService extends Service {
         }
         public String ask(String cmd, int timeoutMs) throws IOException {
             check();
+            firstByte=-1;
             StringBuilder raw = new StringBuilder();
             AtomicBoolean expired = new AtomicBoolean();
             ScheduledFuture<?> alarm=watchdog(timeoutMs, expired);
@@ -126,6 +128,7 @@ public final class LinkService extends Service {
                     check();
                     int ch=in.read();
                     if (ch<0) throw new EOFException("切断");
+                    if (firstByte<0) firstByte=nowMs();
                     if (ch=='>') return raw.toString();
                     raw.append((char)ch);
                 }
@@ -152,7 +155,7 @@ public final class LinkService extends Service {
             out=socket.getOutputStream();
         }
         private void runTrial(TrialLog log) throws IOException, InterruptedException {
-            log.event("START","v0.1.1 / API "+Build.VERSION.SDK_INT+" / CAN 11-500 / 7E0-7E8");
+            log.event("START","v0.1.2 / API "+Build.VERSION.SDK_INT+" / CAN 11-500 / 7E0-7E8");
             check();
             connect();
             log.event("SPP_CONNECTED","RFCOMM");
@@ -186,7 +189,7 @@ public final class LinkService extends Service {
                 main.post(() -> {
                     if (session!=this) return;
                     session=null;
-                    screen=new Screen(false,msg,null,count,last);
+                    screen=new Screen(false,msg,rx);
                     stopForeground(STOP_FOREGROUND_REMOVE);
                     stopSelf(latestId);
                 });

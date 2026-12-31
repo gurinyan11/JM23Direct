@@ -6,7 +6,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 final class TrialLog implements Closeable {
-    private static final String HEADER = "epoch_ms,event,command,elapsed_ms,reply,detail,map_kPa,load_pct,coolant_C,intake_C,battery_V,rpm,speed_kmh,injection_ms";
+    private static final String HEADER = "epoch_ms,event,command,elapsed_ms,reply,detail,map_kPa,load_pct,coolant_C,intake_C,battery_V,rpm,speed_kmh,injection_ms,first_byte_ms,read_ms,valid_gap_ms";
     private final FileOutputStream stream;
     // The session owns its stream exclusively. Avoid interruptible FileChannel
     // positioning during shutdown; count bytes after successful writes.
@@ -35,10 +35,15 @@ final class TrialLog implements Closeable {
     }
     void add(String event, String command, long elapsed, String reply, String note, Ecu.Sample s)
             throws IOException {
+        add(event,command,elapsed,reply,note,s,-1,-1);
+    }
+    void add(String event, String command, long elapsed, String reply, String note,
+             Ecu.Sample s, long first, long gap) throws IOException {
         if (bytesWritten > 12*1024*1024 && !"STOP".equals(event) && !"ERROR".equals(event))
             throw new IOException("CSV上限 12 MB・再接続で次の記録");
         write(System.currentTimeMillis()+","+event+","+command+","+elapsed+","+field(reply)+","+
-                field(note)+","+(s==null ? ",,,,,,," : s.columns()));
+                field(note)+","+(s==null ? ",,,,,,," : s.columns())+","+
+                (first<0 ? "," : first+","+(elapsed-first))+","+(gap<0 ? "" : gap));
     }
     public void close() throws IOException { stream.close(); }
 }
