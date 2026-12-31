@@ -19,7 +19,8 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private static final int CONNECT=23, SAVE=24;
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private Button link, logs;
+    private Button link, logs, drive, tilt, language;
+    private boolean japanese=true, showTilt;
     private Dash dash;
     private File chosen;
     private boolean active;
@@ -42,24 +43,34 @@ public final class MainActivity extends Activity {
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
     private void style(Button b,int color,int line) {
         GradientDrawable g=new GradientDrawable();
-        g.setColor(color); g.setCornerRadius(dp(9)); g.setStroke(dp(1),line);
+        g.setColor(color); g.setCornerRadius(0); g.setStroke(dp(1),line);
         b.setBackground(g); b.setPadding(0,0,0,0);
     }
-    private Button action(LinearLayout row,String label,int width) {
+    private Button action(LinearLayout row,String label,float weight) {
         Button b=new Button(this);
         b.setText(label); b.setTextSize(16); b.setTextColor(0xFFEAF8F6); b.setAllCaps(false);
         b.setTypeface(Typeface.DEFAULT_BOLD); b.setSingleLine();
         style(b,0xFF102831,0xFF3F6069);
         b.setStateListAnimator(null);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(width),dp(46));
-        lp.leftMargin=dp(12);
+        b.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,2);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),weight);
+        lp.leftMargin=dp(3);
         row.addView(b,lp); return b;
+    }
+    private void select(boolean angles) {
+        showTilt=angles;
+        drive.setSelected(!angles);
+        tilt.setSelected(angles);
+        style(drive,angles?0xff0b202c:0xff126068,0);
+        style(tilt,angles?0xff126068:0xff0b202c,0);
+        language.setText(japanese?"EN":"日本語");
+        dash.select(angles,japanese);
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout page=new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(0xFF08141C);
+        page.setBackgroundColor(Color.BLACK);
         page.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
                     i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
@@ -67,23 +78,29 @@ public final class MainActivity extends Activity {
         });
         LinearLayout row=new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(18),dp(5),dp(16),dp(5));
+        row.setPadding(dp(6),dp(3),dp(6),dp(3));
         TextView heading=new TextView(this);
-        heading.setText("JM23  DIRECT");
-        heading.setTextColor(0xFFACF6E4); heading.setTextSize(18);
-        heading.setLetterSpacing(.07f); heading.setTypeface(Typeface.DEFAULT_BOLD);
-        heading.setSingleLine(); heading.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,2);
-        row.addView(heading,new LinearLayout.LayoutParams(0,dp(42),1));
-        Button meter=action(row,"VFD",68);
-        meter.setOnClickListener(v->{
-            boolean enabled=!v.isSelected();
-            v.setSelected(enabled); dash.showVfd(enabled);
-            meter.setText(enabled?"標準":"VFD");
-        });
-        logs=action(row,"ログ",86); link=action(row,"接続",94);
+        heading.setText("JM23 DIRECT");
+        heading.setGravity(Gravity.CENTER);
+        heading.setTextColor(0xFFACF6E4);
+        heading.setTypeface(Typeface.DEFAULT_BOLD,Typeface.BOLD_ITALIC);
+        heading.setMaxLines(1);
+        heading.setPadding(dp(4),0,dp(4),0);
+        heading.setAutoSizeTextTypeUniformWithConfiguration(8,18,1,2);
+        row.addView(heading,new LinearLayout.LayoutParams(0,dp(48),1.75f));
+        drive=action(row,"走行",1);
+        tilt=action(row,"傾斜・TPMS",1.55f);
+        language=action(row,"EN",.85f);
+        logs=action(row,"ログ",.9f);
+        link=action(row,"接続",1);
         style(link,0xFF137E70,0);
         page.addView(row,-1,-2);
         dash=new Dash(this);
+        japanese=state==null || state.getBoolean("japanese",true);
+        select(state!=null && state.getBoolean("tilt",false));
+        drive.setOnClickListener(v->select(false));
+        tilt.setOnClickListener(v->select(true));
+        language.setOnClickListener(v->{japanese=!japanese;select(showTilt);});
         page.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(page);
         if (state!=null && state.getString("file")!=null)
@@ -111,6 +128,8 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() { super.onStart(); tick.run(); }
     @Override protected void onStop() { ui.removeCallbacks(tick); super.onStop(); }
     @Override protected void onSaveInstanceState(Bundle b) {
+        b.putBoolean("tilt",showTilt);
+        b.putBoolean("japanese",japanese);
         if (chosen!=null) b.putString("file",chosen.getName());
         super.onSaveInstanceState(b);
     }

@@ -1,4 +1,4 @@
-> **UI試作ブランチ**　TB320FCでの画面確認は [JM23 Panel DEMO の手順](PANEL.md) を使用してください。以下は分岐元 main の通信試験版の説明です。
+> **feature/vfd-panel**　[採用した画面とデモの使い方](PANEL.md)。この枝の本体は v0.1.2-ui3 で、日本語VFDを標準にしています。以下は分岐元 main の通信試験版の説明です。
 
 # JM23 Direct v0.1.2
 

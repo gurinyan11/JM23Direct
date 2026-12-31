@@ -2,13 +2,17 @@ package jp.jm23.panel;
 
 /** No Android dependencies. Exercise every integer position used by the demo. */
 public final class PanelBench implements Instruments.Ink {
-    private int green, gold;
+    private int green, gold, markers;
+    private String status="";
     public void line(float x,float y,float x2,float y2,float width,int color) {
         check(Math.min(x,x2)>=0 && Math.max(x,x2)<=1200 && Math.min(y,y2)>=0 && Math.max(y,y2)<=490);
+        if(width==7 && color==Instruments.GOLD) markers++;
         if(width==Instruments.BAR && color==Instruments.GREEN) green++;
         if(width==Instruments.BAR && color==Instruments.GOLD) gold++;
     }
-    public void text(String s,float x,float y,float size,int color,boolean italic) {}
+    public void text(String s,float x,float y,float size,int color,boolean italic) {
+        if(color==Instruments.GOLD) status=s;
+    }
     public void sprite(int[] p,int rev,int side,float cx,float cy,float size) {
         for(int i=0;i<p.length;i++) if(p[i]!=0){
             int x=i%side, y=i/side;
@@ -43,6 +47,14 @@ public final class PanelBench implements Instruments.Ink {
         truck.render(0,10);
         check(truck.hub[1][1]-truck.hub[3][1]<front);
         Instruments.Attitude a=new Instruments.Attitude();
+        panel.tilt(a);
+        check(test.status.equals("傾斜・TPMS 未受信") && test.markers==0);
+        panel.setJapanese(false);panel.tilt(a);
+        check(test.status.equals("TILT / TPMS NO DATA") && test.markers==0);
+        a.roll=a.pitch=0;
+        panel.tilt(a);
+        check(test.status.equals("TPMS NO DATA") && test.markers==2);
+        panel.setJapanese(true);
         for(int i=0;i<4;i++){a.pressure[i]="1.65";a.temp[i]="21";}
         for(a.roll=-20;a.roll<=20;a.roll++) for(a.pitch=-20;a.pitch<=20;a.pitch++) {
             try {panel.tilt(a);}

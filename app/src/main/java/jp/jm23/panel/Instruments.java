@@ -17,7 +17,7 @@ public final class Instruments {
         public String range="---", economy="--.-", odo="------";
     }
     public static final class Attitude {
-        public int roll, pitch;
+        public Integer roll, pitch; // null means no measurement. Zero is a valid angle.
         public final String[] pressure=new String[4], temp=new String[4];
     }
     static final int BLUE=0xff55dcff, CYAN=0xff69fff2, WHITE=0xffe4faff,
@@ -131,8 +131,13 @@ public final class Instruments {
             default: return STATE.nameFor(japanese)+state;
         }
     }
-    private void axis(float x,String name,int angle,String neg,String pos) {
+    private void axis(float x,String name,Integer angle,String neg,String pos) {
         label(name,x-142,439,27);
+        if(angle==null) {
+            digits("--",x+30,439,47,LINE);
+            g.text("°",x+82,425,31,LINE,false);
+            return;
+        }
         g.text(angle==0?"":angle>0?pos:neg,x-50,439,25,GREEN,!japanese);
         digits(""+abs(angle),x+30,439,47,BLUE);
         g.text("°",x+82,425,31,BLUE,false);
@@ -146,7 +151,15 @@ public final class Instruments {
     private static final Caption[] TIRES={FL,FR,RL,RR};
     public void tilt(Attitude d) {
         if(car==null) car=new Truck();
-        car.render(d.roll,d.pitch);
+        boolean waiting=d.roll==null || d.pitch==null;
+        car.render(waiting?0:d.roll,waiting?0:d.pitch);
+        boolean tiresMissing=true;
+        for(int i=0;i<4;i++) if(d.pressure[i]!=null || d.temp[i]!=null) tiresMissing=false;
+        if(waiting || tiresMissing) {
+            String missing=waiting && tiresMissing ? (japanese?"傾斜・TPMS":"TILT / TPMS")
+                    : waiting ? (japanese?"傾斜":"TILT") : "TPMS";
+            g.text(japanese?missing+" 未受信":missing+" NO DATA",600,31,22,GOLD,false);
+        }
         float zoom=2.56f;
         for(int i=0;i<4;i++) {
             int sign=i%2==0?-1:1;
@@ -156,11 +169,12 @@ public final class Instruments {
             // Far-side leaders pass behind the silhouette; never cross a rear window.
             rule(hx,hy,bend,y+26);
             rule(bend,y+26,x-sign*118,y+26);
-            g.line(bend-3,y+26,bend+3,y+26,6,CYAN);
+            boolean pressure=d.pressure[i]!=null, temperature=d.temp[i]!=null;
+            g.line(bend-3,y+26,bend+3,y+26,6,pressure||temperature?CYAN:LINE);
             label(name(TIRES[i]),x-82,y-52,24);
-            digits(d.pressure[i],x-31,y+3,58,CYAN);
+            digits(pressure?d.pressure[i]:"-.--",x-31,y+3,58,pressure?CYAN:LINE);
             small("bar",x+83,y+16,23);
-            digits(d.temp[i],x+39,y-52,26,WHITE);
+            digits(temperature?d.temp[i]:"--",x+39,y-52,26,temperature?WHITE:LINE);
             small("°C",x+84,y-52,20);
         }
         g.sprite(car.pixels,car.revision,Truck.SIZE,600,193,Truck.SIZE*zoom);
