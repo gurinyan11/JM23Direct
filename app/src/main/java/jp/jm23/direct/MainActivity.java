@@ -1,0 +1,216 @@
+package jp.jm23.direct;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.*;
+import android.bluetooth.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+
+public final class MainActivity extends Activity {
+    private static final int CONNECT=23, SAVE=24;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private Button link, logs;
+    private Dash dash;
+    private File chosen;
+    private boolean active;
+    private final Runnable tick=new Runnable(){
+        @Override public void run() {
+            LinkService.Screen s=LinkService.screen;
+            if (active!=s.active) {
+                active=s.active;
+                link.setText(active?"切断":"接続");
+                style(link,active?0xFF643B36:0xFF137E70,0x00000000);
+                logs.setEnabled(!active);
+                logs.setAlpha(active?0.45f:1f);
+                if (active) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+            dash.update(s);
+            ui.postDelayed(this,250);
+        }
+    };
+    private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
+    private void style(Button b,int color,int line) {
+        GradientDrawable g=new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(dp(9)); g.setStroke(dp(1),line);
+        b.setBackground(g); b.setPadding(0,0,0,0);
+    }
+    private Button action(LinearLayout row,String label,int width) {
+        Button b=new Button(this);
+        b.setText(label); b.setTextSize(16); b.setTextColor(0xFFEAF8F6); b.setAllCaps(false);
+        b.setTypeface(Typeface.DEFAULT_BOLD); b.setSingleLine();
+        style(b,0xFF102831,0xFF3F6069);
+        b.setStateListAnimator(null);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(width),dp(46));
+        lp.leftMargin=dp(12);
+        row.addView(b,lp); return b;
+    }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout page=new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xFF08141C);
+        page.setOnApplyWindowInsetsListener((v,i)->{
+            v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
+                    i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+            return i;
+        });
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(18),dp(5),dp(16),dp(5));
+        TextView heading=new TextView(this);
+        heading.setText("JM23  DIRECT");
+        heading.setTextColor(0xFFACF6E4); heading.setTextSize(18);
+        heading.setLetterSpacing(.07f); heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setSingleLine(); heading.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,2);
+        row.addView(heading,new LinearLayout.LayoutParams(0,dp(42),1));
+        logs=action(row,"ログ",86); link=action(row,"接続",94);
+        style(link,0xFF137E70,0);
+        page.addView(row,-1,-2);
+        dash=new Dash(this);
+        page.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(page);
+        if (state!=null && state.getString("file")!=null)
+            chosen=new File(LinkService.logs(this),state.getString("file"));
+        link.setOnClickListener(v->{
+            if (LinkService.screen.active) {
+                startService(new Intent(this,LinkService.class).setAction(LinkService.STOP));
+            } else choose();
+        });
+        logs.setOnClickListener(v->listLogs());
+        dash.setOnClickListener(v->{
+            LinkService.Screen s=LinkService.screen;
+            String m=s.text+"\n有効応答  "+s.count+" 回";
+            if (s.last!=0) m+="\n最終受信から  "+(SystemClock.elapsedRealtime()-s.last)/1000+" 秒";
+            if (s.live()) m+=String.format(Locale.US,"\n回転数  %.0f rpm\n噴射時間  %.3f ms\n車速  %d km/h",
+                    s.sample.rpm,s.sample.injection,s.sample.speed);
+            new AlertDialog.Builder(this).setTitle("通信状態").setMessage(m)
+                    .setPositiveButton("閉じる",null).show();
+        });
+    }
+    @Override protected void onStart() { super.onStart(); tick.run(); }
+    @Override protected void onStop() { ui.removeCallbacks(tick); super.onStop(); }
+    @Override protected void onSaveInstanceState(Bundle b) {
+        if (chosen!=null) b.putString("file",chosen.getName());
+        super.onSaveInstanceState(b);
+    }
+    private void note(String s) { Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
+    private void blocked(String reason) {
+        LinkService.screen=new LinkService.Screen(false,"BT / "+reason,null,0,0);
+        note(reason);
+        new Thread(()->{
+            try (TrialLog log=new TrialLog(LinkService.logs(this))) {
+                log.event("BT_UNAVAILABLE","API "+Build.VERSION.SDK_INT+" / "+reason);
+            } catch (IOException ex) { ui.post(()->note("CSV記録失敗 "+ex.getMessage())); }
+        },"jm23-bt-report").start();
+    }
+    private boolean allowed() {
+        return Build.VERSION.SDK_INT<31 ||
+                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED;
+    }
+    private void choose() {
+        if (!allowed()) {
+            requestPermissions(Build.VERSION.SDK_INT>=33?
+                    new String[]{Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.POST_NOTIFICATIONS}:
+                    new String[]{Manifest.permission.BLUETOOTH_CONNECT},CONNECT);
+        } else paired();
+    }
+    @Override public void onRequestPermissionsResult(int id,String[] keys,int[] results) {
+        super.onRequestPermissionsResult(id,keys,results);
+        if (id==CONNECT) {
+            if (allowed()) paired(); else blocked("「付近のデバイス」の許可が必要です");
+        }
+    }
+    @SuppressLint("MissingPermission")
+    private void paired() {
+        try {
+            BluetoothManager mgr=getSystemService(BluetoothManager.class);
+            BluetoothAdapter adapter=mgr==null?null:mgr.getAdapter();
+            if (adapter==null) { blocked("Bluetooth アダプターなし"); return; }
+            if (!adapter.isEnabled()) { blocked("Bluetooth 無効"); return; }
+            List<BluetoothDevice> dev=new ArrayList<>(adapter.getBondedDevices());
+            if (dev.isEmpty()) {
+                blocked("Android 側のペアリング済み機器がありません"); return;
+            }
+            String[] labels=new String[dev.size()];
+            for (int i=0;i<labels.length;i++) {
+                BluetoothDevice d=dev.get(i);
+                labels[i]=(d.getName()==null?"名称なし":d.getName())+"   "+d.getAddress();
+            }
+            new AlertDialog.Builder(this).setTitle("ELM327 を選択")
+                    .setItems(labels,(dialog,i)->{
+                        if (LinkService.screen.active) return;
+                        try {
+                            startForegroundService(new Intent(this,LinkService.class)
+                                    .putExtra("address",dev.get(i).getAddress()));
+                        } catch (RuntimeException e) { blocked("開始失敗 "+e.getMessage()); }
+                    }).setNegativeButton("戻る",null).show();
+        } catch (RuntimeException e) { blocked("Bluetooth 取得失敗 "+e.getMessage()); }
+    }
+    private void listLogs() {
+        if (LinkService.screen.active) return;
+        File[] files=LinkService.logs(this).listFiles((d,n)->n.endsWith(".csv"));
+        if (files==null || files.length==0) { note("接続試験の記録はありません"); return; }
+        Arrays.sort(files,Collections.reverseOrder());
+        String[] labels=new String[files.length];
+        for (int i=0;i<files.length;i++) labels[i]=files[i].getName()+"    "+(files[i].length()+1023)/1024+" KB";
+        new AlertDialog.Builder(this).setTitle("通信ログ  /  新しい順").setItems(labels,(d,i)->{
+            chosen=files[i];
+            new AlertDialog.Builder(this).setTitle(chosen.getName()).setMessage("アプリ内の原本を残してコピーします。")
+                    .setPositiveButton("Download に保存",(a,b)->export(chosen,null))
+                    .setNeutralButton("保存先を選択",(a,b)->{
+                        try {
+                            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                    .setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE)
+                                    .putExtra(Intent.EXTRA_TITLE,chosen.getName()),SAVE);
+                        } catch (ActivityNotFoundException e) { note("保存先選択がない端末です。Download を使用してください"); }
+                    }).setNegativeButton("戻る",null).show();
+        }).setNegativeButton("閉じる",null).show();
+    }
+    @Override protected void onActivityResult(int code,int result,Intent data) {
+        super.onActivityResult(code,result,data);
+        if (code==SAVE && result==RESULT_OK && data!=null && data.getData()!=null && chosen!=null)
+            export(chosen,data.getData());
+    }
+    private void export(File f, Uri target) {
+        new Thread(()->{
+            ContentResolver cr=getContentResolver();
+            Uri dest=target;
+            try {
+                if (dest==null) {
+                    ContentValues values=new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME,f.getName());
+                    values.put(MediaStore.MediaColumns.MIME_TYPE,"text/csv");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/JM23_DIRECT/");
+                    values.put(MediaStore.MediaColumns.IS_PENDING,1);
+                    dest=cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+                }
+                if (dest==null) throw new IOException("保存先を作成できません");
+                try (InputStream is=new FileInputStream(f); OutputStream os=cr.openOutputStream(dest,"w")) {
+                    if (os==null) throw new IOException("保存先を開けません");
+                    byte[] buf=new byte[16384]; int len;
+                    while ((len=is.read(buf))!=-1) os.write(buf,0,len);
+                }
+                if (target==null) {
+                    ContentValues done=new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING,0);
+                    if (cr.update(dest,done,null,null)!=1) throw new IOException("公開失敗");
+                }
+                ui.post(()->note(target==null?"保存完了  Download/JM23_DIRECT/":"CSV 保存完了"));
+            } catch (Exception ex) {
+                if (target==null && dest!=null) try { cr.delete(dest,null,null); } catch (Exception ignored) {}
+                ui.post(()->note("保存失敗  "+ex.getMessage()));
+            }
+        },"jm23-export").start();
+    }
+}
