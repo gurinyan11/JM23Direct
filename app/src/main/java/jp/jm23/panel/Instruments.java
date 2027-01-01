@@ -18,7 +18,9 @@ public final class Instruments {
     }
     public static final class Attitude {
         public Integer roll, pitch; // null means no measurement. Zero is a valid angle.
-        public final String[] pressure=new String[4], temp=new String[4];
+        public final String[] pressure=new String[4], temp=new String[4], status=new String[4];
+        public String message;
+        public boolean complete;
     }
     static final int BLUE=0xff55dcff, CYAN=0xff69fff2, WHITE=0xffe4faff,
         DIM=0xff88aec2, GRID=0xff102644, LINE=0xff376784, OFF=0xff102a38,
@@ -156,7 +158,8 @@ public final class Instruments {
         car.render(waiting?0:max(-20,min(20,d.roll)),waiting?0:max(-20,min(20,d.pitch)));
         boolean tiresMissing=true;
         for(int i=0;i<4;i++) if(d.pressure[i]!=null || d.temp[i]!=null) tiresMissing=false;
-        if(waiting || tiresMissing) {
+        if(d.message!=null) g.text(d.message,600,31,22,d.complete?CYAN:GOLD,false);
+        else if(waiting || tiresMissing) {
             String missing=waiting && tiresMissing ? (japanese?"傾斜・TPMS":"TILT / TPMS")
                     : waiting ? (japanese?"傾斜":"TILT") : "TPMS";
             g.text(japanese?missing+" 未受信":missing+" NO DATA",600,31,22,GOLD,false);
@@ -177,6 +180,7 @@ public final class Instruments {
             small("bar",x+83,y+16,23);
             digits(temperature?d.temp[i]:"--",x+39,y-52,26,temperature?WHITE:LINE);
             small("°C",x+84,y-52,20);
+            if(d.status[i]!=null) g.text(d.status[i],x-30,y+56,20,GOLD,false);
         }
         g.sprite(car.pixels,car.revision,Truck.SIZE,600,193,Truck.SIZE*zoom);
         rule(32,393,1168,393);

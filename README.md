@@ -1,6 +1,16 @@
-# JM23 Direct v0.1.3（WT901C-TTL）
+# JM23 Direct v0.1.4（ECU・WT901C・TPMS）
 
-`feature/wt901c-tilt` は採用済みのVFD画面にUSB傾斜計を追加した本体用ブランチです。[操作方法と記録の取り出し](PANEL.md)を参照してください。ELM327の処理は従来どおりです。
+`feature/usb-sensors` は実車で使用した v0.1.3（bdf95dd）からの更新です。接続操作をまとめ、JM23TPMS ver11 の受信・換算処理を取り込みました。燃料積算・ODO・旧アプリの保存データには触れません。
+
+## S8MSでの初回確認
+
+1. 旧JM23TPMS、純正TPMSアプリ、Serial USB Terminalは停止し、試験中はMacroDroidの旧アプリ起動も止めます。旧アプリは残します。ELM327を使用する別アプリも停止します。
+2. Directを起動し、最初にペアリング済みのOBDIIを選択します。接続先は次回以降も保持します。AndroidがUSB許可を求めたら各機器を確認して許可します。
+3. 「走行」でECUのRX増加を確認します。「傾斜・TPMS」で角度と四輪の値を確認し、いったん「走行」に戻って再度「傾斜・TPMS」を開きます。角度のRXと四輪の受信回数が進んでいるか、画面タップで確認します。
+4. 停車中にUSBを片方ずつ外し、残りの受信、取り外した側の表示失効、挿し戻し後の再識別を確認します。ACC OFF/ON後の復帰は別に確認します。ハブ側で両方が切れた場合はUSB履歴のCLOSEとATTACHも確認します。
+5. 左上「JM23 DIRECT」→「USB・TPMS履歴をCSV保存」。直近2,000件をアプリ内に保存し、`Download/JM23_DIRECT/` へコピーします。保存前の履歴はメモリ内に限ります。ECUのCSVは全切断後に「ログ」から取り出します。
+
+[機器管理と判定条件](PANEL.md)を参照してください。下記のテストはビルド環境での検査です。S8MSでの同時通信、ACC通知、USB再許可、ハブ動作の確認は実車で行います。
 
 ## AndroidIDEでの更新
 
@@ -11,13 +21,21 @@ cd /storage/internal_new/project/JM23Direct &&
 export JAVA_HOME=/opt/java/jdk-17.0.20.1+1 &&
 export PATH="$JAVA_HOME/bin:$PATH" &&
 git fetch origin &&
-git checkout feature/wt901c-tilt &&
-git pull --ff-only origin feature/wt901c-tilt &&
+git checkout feature/usb-sensors &&
+git pull --ff-only origin feature/usb-sensors &&
 sh tests/run.sh &&
 ./gradlew :app:assembleDebug
 ```
 
-出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.3-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは4です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
+出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.4-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは5です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
+
+## USB拡張とテスト
+
+- 新しい通信形式には、受信バッファを個別に持つ `SensorProfile.Decoder` と検証済みデータの反映・クリア処理を用意します。通信速度、識別待ち時間、無応答時間は機種ごとに指定します。
+- 同じ変換器なら `UsbHub` で `register(Ch340Port.DRIVER, profile)` を追加します。別方式の変換器は `UsbPort` とVID/PIDを指定するDriverを追加します。登録した機器だけを開きます。機器管理メニューは登録済みのプロファイルから生成します。表示項目やCSV固有の列は個別に実装します。
+- 同一プロファイルは同時に1台。全く同一のデータを送る複数個体の固定割り当ては未対応です。未登録のCH340機器も同一VID/PIDの場合は識別のためにポートを開き、速度を切り替えます。機器本体へのシリアル送信は行いません。
+- `sh tests/run.sh` でECU、表示、傾斜、TPMSを検査します。追加で絶対パスの旧JM23TPMS ver11 CSV、Direct傾斜CSVの順に2引数を渡すと両方を照合できます。実ログはリポジトリに含めません。
+- `sh tests/usb.sh` でUSB管理の模擬試験を実行します。JVM上でAndroid APIを代用し、2台の順序入替、権限拒否・再許可、個別停止、抜き差し、全停止と再開、第3の架空デバイスを確認します。
 
 ---
 

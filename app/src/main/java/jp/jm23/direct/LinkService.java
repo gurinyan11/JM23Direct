@@ -31,48 +31,165 @@ public final class LinkService extends Service {
     private static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private final Handler main = new Handler(Looper.getMainLooper());
     private Session session;
-    private int latestId;
+    private SharedPreferences settings;
+    UsbHub usb;
+    private boolean wanted,ecuEnabled,sleeping,visible,foreground;
+    private String address;
+    private long retryAt;
+    private int delay=5;
     static File logs(Context ctx) { return new File(ctx.getFilesDir(),"trials"); }
 
-    @Override public IBinder onBind(Intent intent) { return null; }
-    @Override public int onStartCommand(Intent input, int flags, int id) {
-        latestId=id;
-        if (input==null || STOP.equals(input.getAction())) {
-            if (session!=null) {
-                session.cancel();
-                screen = new Screen(true,"切断中",screen.rx);
-            } else stopSelf(id);
-            return START_NOT_STICKY;
-        }
-        if (session!=null) return START_NOT_STICKY;
-        try {
-            getSystemService(NotificationManager.class).createNotificationChannel(
-                    new NotificationChannel("link","ECU 通信",NotificationManager.IMPORTANCE_LOW));
-            PendingIntent open = PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
-            PendingIntent stop = PendingIntent.getService(this,1,new Intent(this,LinkService.class)
-                    .setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
-            startForeground(23,new Notification.Builder(this,"link").setSmallIcon(R.drawable.ic_link)
-                    .setContentTitle("JM23 Direct").setContentText("ELM327 通信試験中")
-                    .setOngoing(true).setContentIntent(open)
-                    .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"切断",stop).build())
-                    .build());
-            screen = new Screen(true,"Bluetooth 接続中",Reception.EMPTY);
-            session = new Session(input.getStringExtra("address"));
-            session.start();
-        } catch (RuntimeException error) {
-            screen = new Screen(false,"開始失敗  /  "+error.getClass().getSimpleName(),Reception.EMPTY);
-            session=null;
-            stopSelf(id);
-        }
+    final class Local extends Binder { LinkService get() { return LinkService.this; } }
+    @Override public IBinder onBind(Intent intent) { return new Local(); }
+    @Override public int onStartCommand(Intent input,int flags,int id) {
+        if(input!=null && STOP.equals(input.getAction())) connectAll(false);
+        if(!wanted) stopSelf(id);
         return START_NOT_STICKY;
     }
-    @Override public void onDestroy() {
-        if (session!=null) {
-            session.cancel();
-            session=null;
-            screen=new Screen(false,"停止",screen.rx);
+    private final BroadcastReceiver power=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent intent) {
+            if(!wanted) return;
+            String action=intent.getAction();
+            if(action==null) return;
+            boolean off=action.endsWith(".ACCOFF");
+            if(sleeping==off) return;
+            sleeping=off;
+            usb.history.event(-1,"","POWER",action);
+            if(off) {
+                usb.stop();
+                haltEcu("ACC OFF");
+            } else {
+                retryAt=0;delay=5;
+                refresh();
+            }
         }
+    };
+    @Override public void onCreate() {
+        super.onCreate();
+        settings=getSharedPreferences("connections",MODE_PRIVATE);
+        wanted=settings.getBoolean("all",true);
+        ecuEnabled=settings.getBoolean("ecu",true);
+        address=settings.getString("address",null);
+        usb=new UsbHub(this);
+        for(SensorProfile p:usb.profiles)
+            if(!settings.getBoolean(p.label,true)) usb.enable(p,false);
+        IntentFilter f=new IntentFilter();
+        for(String vendor:new String[]{"com.glsx.boot.","com.fyt.boot."}) {
+            f.addAction(vendor+"ACCOFF");f.addAction(vendor+"ACCON");
+        }
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        if(Build.VERSION.SDK_INT>=33) registerReceiver(power,f,Context.RECEIVER_EXPORTED);
+        else registerReceiver(power,f);
+        main.postDelayed(monitor,1000);
+    }
+    private final Runnable monitor=new Runnable() {
+        public void run() { refresh(); main.postDelayed(this,1000); }
+    };
+    boolean running() { return wanted; }
+    boolean ecuEnabled() { return ecuEnabled; }
+    String address() { return address; }
+    void visible(boolean value) { visible=value; if(value) refresh(); }
+    void connectAll(boolean start) {
+        wanted=start;
+        sleeping=false;
+        settings.edit().putBoolean("all",start).apply();
+        if(start) {
+            retryAt=0;delay=5;
+            refresh();
+        } else {
+            haltEcu("停止");
+            usb.stop();
+            if(foreground) stopForeground(STOP_FOREGROUND_REMOVE);
+            foreground=false;
+            stopSelf();
+        }
+    }
+    void selectEcu(String selected) {
+        settings.edit().putString("address",selected).apply();
+        if(!selected.equals(address)) haltEcu("機器変更");
+        address=selected;
+        enableEcu(true);
+    }
+    void enableEcu(boolean value) {
+        ecuEnabled=value;
+        settings.edit().putBoolean("ecu",value).apply();
+        retryAt=0;delay=5;
+        if(!value) haltEcu("ECU 停止");
+        refresh();
+    }
+    void enableUsb(SensorProfile p,boolean value) {
+        settings.edit().putBoolean(p.label,value).apply();
+        usb.enable(p,value);
+        refresh();
+    }
+    private void haltEcu(String reason) {
+        if(session!=null) session.cancel();
+        screen=new Screen(session!=null,reason,Reception.EMPTY);
+    }
+    private void idle(String reason) {
+        if(screen.active || !reason.equals(screen.text)) screen=new Screen(false,reason,Reception.EMPTY);
+    }
+    private void refresh() {
+        if(!wanted || sleeping) return;
+        usb.scan(visible);
+        boolean granted=Build.VERSION.SDK_INT<31 ||
+                checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+                    ==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(!foreground && visible && (usb.permitted() || (ecuEnabled && address!=null && granted)))
+            keepAlive();
+        if(session!=null) return;
+        if(!ecuEnabled) { idle("ECU 停止");return; }
+        if(address==null) { idle("タップで ELM327 を選択");return; }
+        if(!granted) { idle("Bluetooth 許可待ち");return; }
+        if(SystemClock.elapsedRealtime()<retryAt) return;
+        try {
+            BluetoothManager mgr=getSystemService(BluetoothManager.class);
+            BluetoothAdapter bt=mgr==null?null:mgr.getAdapter();
+            if(bt==null || !bt.isEnabled()) {idle("Bluetooth 無効");return;}
+            if(bt.getRemoteDevice(address).getBondState()!=BluetoothDevice.BOND_BONDED) {
+                idle("ペアリングを確認");return;
+            }
+            screen=new Screen(true,"Bluetooth 接続中",Reception.EMPTY);
+            session=new Session(address);
+            session.start();
+        } catch(RuntimeException e) {
+            session=null; failed(describe(e),Reception.EMPTY);
+        }
+    }
+    private void failed(String reason,Reception rx) {
+        if(rx.count()>0) delay=5;
+        retryAt=SystemClock.elapsedRealtime()+delay*1000L;
+        screen=new Screen(false,"再試行待ち / "+reason,rx);
+        delay=Math.min(delay*2,30);
+    }
+    private long promoteAt;
+    private void keepAlive() {
+        if(SystemClock.elapsedRealtime()<promoteAt) return;
+        try {
+            getSystemService(NotificationManager.class).createNotificationChannel(
+                    new NotificationChannel("link","車両通信",NotificationManager.IMPORTANCE_LOW));
+            PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,LinkService.class)
+                    .setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
+            startService(new Intent(this,LinkService.class));
+            startForeground(23,new Notification.Builder(this,"link").setSmallIcon(R.drawable.ic_link)
+                    .setContentTitle("JM23 Direct").setContentText("ECU・USB 接続管理中")
+                    .setOngoing(true).setContentIntent(open)
+                    .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"全切断",stop).build())
+                    .build());
+            foreground=true;
+        } catch(RuntimeException error) {
+            stopSelf();promoteAt=SystemClock.elapsedRealtime()+10000;
+            usb.history.event(-1,"","FOREGROUND_ERROR",describe(error));
+        }
+    }
+    @Override public void onDestroy() {
+        main.removeCallbacks(monitor);
+        unregisterReceiver(power);
+        usb.destroy();
+        if(session!=null) { session.cancel();session=null; }
+        screen=new Screen(false,"停止",Reception.EMPTY);
         super.onDestroy();
     }
     private static String describe(Exception error) {
@@ -89,6 +206,7 @@ public final class LinkService extends Service {
         private Reception rx=Reception.EMPTY;
         private long firstByte;
         private String stage = "Bluetooth";
+        private String lastStatus="ECU";
         Session(String address) { super("jm23-rfcomm"); this.address=address; }
         public boolean stopping() { return stopRequested.getCount()==0; }
         void cancel() {
@@ -108,8 +226,8 @@ public final class LinkService extends Service {
         public long firstByteMs() { return firstByte; }
         public void status(String text, Reception next) {
             if (stopping()) return;
-            rx=next;
-            screen=new Screen(true,text,rx);
+            rx=next;lastStatus=text;
+            main.post(()->{ if(session==this && !stopping()) screen=new Screen(true,text,next); });
         }
         // Closing a BluetoothSocket interrupts blocking connect/read on Android.
         private ScheduledFuture<?> watchdog(int duration, AtomicBoolean expired) {
@@ -155,7 +273,7 @@ public final class LinkService extends Service {
             out=socket.getOutputStream();
         }
         private void runTrial(TrialLog log) throws IOException, InterruptedException {
-            log.event("START","v0.1.2 / API "+Build.VERSION.SDK_INT+" / CAN 11-500 / 7E0-7E8");
+            log.event("START","v"+BuildConfig.VERSION_NAME+" / API "+Build.VERSION.SDK_INT+" / CAN 11-500 / 7E0-7E8");
             check();
             connect();
             log.event("SPP_CONNECTED","RFCOMM");
@@ -167,7 +285,7 @@ public final class LinkService extends Service {
             while (!stopping()) {
                 boolean ok=p.read();
                 bad=ok?0:bad+1;
-                if (bad>=6) throw new IOException(screen.text+" 連続6回");
+                if (bad>=6) throw new IOException(lastStatus+" 連続6回");
                 if (stopRequested.await(ok?500:1000,TimeUnit.MILLISECONDS)) break;
             }
         }
@@ -189,9 +307,8 @@ public final class LinkService extends Service {
                 main.post(() -> {
                     if (session!=this) return;
                     session=null;
-                    screen=new Screen(false,msg,rx);
-                    stopForeground(STOP_FOREGROUND_REMOVE);
-                    stopSelf(latestId);
+                    if(!stopping() && wanted && ecuEnabled && !sleeping) failed(msg,rx);
+                    else screen=new Screen(false,sleeping?"ACC OFF":"停止",rx);
                 });
             }
         }

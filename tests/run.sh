@@ -11,3 +11,5 @@ javac -encoding UTF-8 -d "$dir" "$panel/Caption.java" "$panel/Pose.java" "$panel
 java -cp "$dir" jp.jm23.panel.PanelBench
 javac -encoding UTF-8 -d "$dir" "$src/WitAngles.java" tests/TiltBench.java
 java -cp "$dir" jp.jm23.direct.TiltBench
+javac -encoding UTF-8 -cp "$dir" -d "$dir" "$src/TpmsFrameParser.java" "$src/TpmsValueDecoder.java" "$src/Tires.java" "$src/SensorProfile.java" "$src/UsbHistory.java" tests/SensorBench.java
+java -cp "$dir" jp.jm23.direct.SensorBench "$@"

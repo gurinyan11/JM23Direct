@@ -22,22 +22,44 @@ public final class MainActivity extends Activity {
     private Button link, logs, drive, tilt, language;
     private boolean japanese=true, showTilt;
     private Dash dash;
-    private TiltUsb sensor;
+    private LinkService service;
+    private UsbHub sensor;
+    private boolean bound,resumed,choosing;
+    private final ServiceConnection binding=new ServiceConnection(){
+        public void onServiceConnected(ComponentName name,IBinder binder) {
+            service=((LinkService.Local)binder).get();
+            sensor=service.usb;
+            link.setEnabled(true);
+            activate();
+        }
+        public void onServiceDisconnected(ComponentName name) {
+            service=null;sensor=null;
+            link.setEnabled(false);
+        }
+    };
+    private void activate() {
+        if(!resumed || service==null || choosing) return;
+        SharedPreferences prefs=getSharedPreferences("connections",MODE_PRIVATE);
+        if(service.running() && service.ecuEnabled() && service.address()==null && !prefs.getBoolean("shown",false)) {
+            prefs.edit().putBoolean("shown",true).apply();
+            choose();
+        } else service.visible(true);
+    }
     private WitAngles.Zero zero=WitAngles.RAW;
-    private boolean started;
     private File chosen;
     private boolean active;
     private final Runnable tick=new Runnable(){
         @Override public void run() {
             LinkService.Screen s=LinkService.screen;
-            if (active!=s.active) {
-                active=s.active;
-                link.setText(active?"切断":"接続");
+            if(service!=null && active!=service.running()) {
+                active=service.running();
+                link.setText(active?"全切断":"接続");
                 style(link,active?0xFF643B36:0xFF137E70,0x00000000);
-                logs.setEnabled(!active);
-                logs.setAlpha(active?0.45f:1f);
+
                 dash.setKeepScreenOn(active || showTilt);
             }
+            logs.setEnabled(!s.active);
+            logs.setAlpha(s.active?0.45f:1f);
             dash.update(s);
             if(showTilt) updateTilt();
             ui.postDelayed(this,showTilt?100:250);
@@ -69,8 +91,7 @@ public final class MainActivity extends Activity {
         language.setText(japanese?"EN":"日本語");
         dash.select(angles,japanese);
         dash.setKeepScreenOn(active || angles);
-        if(!angles) sensor.stop();
-        else if(started) updateTilt();
+        if(angles) updateTilt();
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -102,7 +123,9 @@ public final class MainActivity extends Activity {
         style(link,0xFF137E70,0);
         page.addView(row,-1,-2);
         dash=new Dash(this);
-        sensor=new TiltUsb(this);
+        link.setEnabled(false);
+        heading.setOnClickListener(v->devices());
+        heading.setContentDescription("機器管理");
         SharedPreferences reference=getSharedPreferences("wt901c",MODE_PRIVATE);
         if(reference.contains("x") && reference.contains("y"))
             zero=new WitAngles.Zero(reference.getFloat("x",0),reference.getFloat("y",0));
@@ -116,13 +139,22 @@ public final class MainActivity extends Activity {
         if (state!=null && state.getString("file")!=null)
             chosen=new File(LinkService.logs(this),state.getString("file"));
         link.setOnClickListener(v->{
-            if (LinkService.screen.active) {
-                startService(new Intent(this,LinkService.class).setAction(LinkService.STOP));
-            } else choose();
+            if(service==null) return;
+            if(service.running()) service.connectAll(false);
+            else {
+                boolean pick=service.ecuEnabled() && (service.address()==null || !allowed());
+                if(pick) service.visible(false);
+                service.connectAll(true);
+                if(pick) choose();
+            }
         });
         logs.setOnClickListener(v->listLogs());
         dash.setOnClickListener(v->{
+            if(service==null) return;
             if(showTilt) { tiltMenu(); return; }
+            if(service.running() && service.ecuEnabled() && (service.address()==null || !allowed())) {
+                choose();return;
+            }
             LinkService.Screen s=LinkService.screen;
             Reception rx=s.rx;
             String m=s.caption()+"\n有効応答  "+rx.count()+" 回"
@@ -132,22 +164,30 @@ public final class MainActivity extends Activity {
             if (rx.count()!=0) m+="\n最終有効受信から  "+(SystemClock.elapsedRealtime()-rx.last)+" ms";
             if (s.live()) m+=String.format(Locale.US,"\n回転数  %.0f rpm\n噴射時間  %.3f ms\n車速  %d km/h",
                     rx.sample.rpm,rx.sample.injection,rx.sample.speed);
-            new AlertDialog.Builder(this).setTitle("通信状態（タップ時点）").setMessage(m)
+            new AlertDialog.Builder(this).setTitle("通信状態（タップ時点）").setMessage(m+"\n"+sensor.details(SystemClock.elapsedRealtime()))
+                    .setNeutralButton("機器管理",(a,b)->devices())
                     .setPositiveButton("閉じる",null).show();
         });
     }
-    @Override protected void onStart() { super.onStart(); started=true; tick.run(); }
+    @Override protected void onStart() {
+        super.onStart();
+        bound=bindService(new Intent(this,LinkService.class),binding,BIND_AUTO_CREATE);
+        tick.run();
+    }
+    @Override protected void onResume(){ super.onResume(); resumed=true;activate(); }
+    @Override protected void onPause(){
+        resumed=false;
+        if(service!=null) service.visible(false);
+        super.onPause();
+    }
     @Override protected void onStop() {
-        started=false;
         ui.removeCallbacks(tick);
-        sensor.stop();
+        if(bound) { unbindService(binding);bound=false; }
+        service=null;sensor=null;
         super.onStop();
     }
-    @Override protected void onDestroy() { sensor.destroy(); super.onDestroy(); }
     private void updateTilt() {
-        long now=SystemClock.elapsedRealtime();
-        sensor.poll(now);
-        dash.attitude(sensor.angles.live(now),zero,sensor.caption(now),sensor.angles.count);
+        dash.attitude(sensor,zero,SystemClock.elapsedRealtime());
     }
     private void tiltMenu() {
         long now=SystemClock.elapsedRealtime();
@@ -156,7 +196,7 @@ public final class MainActivity extends Activity {
         if(s!=null) detail+=String.format(Locale.US,
                 "\nX %+.2f°　Y %+.2f°\n右下がり %+.2f°　前上がり %+.2f°",
                 s.x,s.y,zero.roll(s),zero.pitch(s));
-        String[] items={"水平を設定","水平補正を解除","直近30秒の角度をCSV保存","USB 再接続・機器選択"};
+        String[] items={"水平を設定","水平補正を解除","直近30秒の角度をCSV保存","機器管理・USBログ"};
         // A platform dialog title can truncate the raw axes on the S8 landscape display.
         TextView report=new TextView(this);
         report.setText(detail);
@@ -176,6 +216,7 @@ public final class MainActivity extends Activity {
                     new AlertDialog.Builder(this).setTitle("現在の姿勢を水平として保存")
                         .setMessage("平坦な場所に停車し、車体が静止してから設定してください。次回起動時もこの基準を使います。")
                         .setPositiveButton("設定",(a,b)->{
+                            if(sensor==null)return;
                             WitAngles.Zero ref=sensor.angles.reference(SystemClock.elapsedRealtime());
                             if(ref==null) note("受信中に約1秒静止してから設定してください");
                             else storeZero(ref);
@@ -187,7 +228,7 @@ public final class MainActivity extends Activity {
                         .setNegativeButton("戻る",null).show();
                     break;
                 case 2: saveTilt(); break;
-                case 3: reconnectTilt(); break;
+                case 3: devices(); break;
             }
         }).setNegativeButton("閉じる",null).show();
     }
@@ -199,19 +240,40 @@ public final class MainActivity extends Activity {
         zero=ref;
         note(ref==WitAngles.RAW?"水平補正を解除しました":"水平基準を保存しました");
     }
-    private void reconnectTilt() {
-        try {
-            List<android.hardware.usb.UsbDevice> list=sensor.candidates();
-            if(list.size()<2) { sensor.retry(-1); return; }
-            String[] names=new String[list.size()];
-            for(int i=0;i<list.size();i++)
-                names[i]="CH340G  #"+list.get(i).getDeviceId()+"  "+list.get(i).getDeviceName();
-            new AlertDialog.Builder(this).setTitle("WT901C の変換器を選択")
-                    .setItems(names,(d,i)->sensor.retry(list.get(i).getDeviceId()))
-                    .setNegativeButton("戻る",null).show();
-        } catch(RuntimeException ex) { note("USB機器の取得失敗 "+ex.getMessage()); }
+    private void devices() {
+        if(service==null) return;
+        List<String> labels=new ArrayList<>();
+        List<Runnable> actions=new ArrayList<>();
+        labels.add("ELM327 を選択  "+(service.address()==null?"未登録":service.address()));
+        actions.add(this::choose);
+        labels.add("ECU  "+(service.ecuEnabled()?"個別停止":"有効化"));
+        actions.add(()->{
+            service.enableEcu(!service.ecuEnabled());
+            if(service.ecuEnabled() && (service.address()==null || !allowed())) choose();
+        });
+        for(SensorProfile p:sensor.profiles) {
+            labels.add(p.label+"  "+sensor.caption(p,SystemClock.elapsedRealtime())+
+                    (sensor.enabled(p)?"  /  個別停止":"  /  有効化"));
+            actions.add(()->service.enableUsb(p,!sensor.enabled(p)));
+        }
+        labels.add("未接続USBの許可・再判定");
+        actions.add(()->{sensor.retry();if(!service.running()) note("全切断中です。接続を押してください");});
+        labels.add("USB・TPMS履歴をCSV保存");
+        actions.add(this::saveUsb);
+        new AlertDialog.Builder(this).setTitle(service.running()?"機器管理":"機器管理（全切断中）")
+                .setItems(labels.toArray(new String[0]),(a,i)->{if(service!=null)actions.get(i).run();})
+                .setNegativeButton("閉じる",null).show();
+    }
+    private void saveUsb() {
+        List<String> rows=sensor.history.snapshot();
+        if(rows.isEmpty()){note("USB受信履歴がありません");return;}
+        new Thread(()->{
+            try { export(UsbHistory.write(LinkService.logs(this),rows),null); }
+            catch(IOException ex){ui.post(()->note("USB CSV保存失敗 "+ex.getMessage()));}
+        },"jm23-usb-save").start();
     }
     private void saveTilt() {
+        if(sensor==null)return;
         List<WitAngles.Sample> rows=sensor.angles.snapshot();
         if(rows.isEmpty()) { note("角度データがありません"); return; }
         WitAngles.Zero ref=zero;
@@ -231,7 +293,8 @@ public final class MainActivity extends Activity {
     }
     private void note(String s) { Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
     private void blocked(String reason) {
-        LinkService.screen=new LinkService.Screen(false,"BT / "+reason,Reception.EMPTY);
+        finishChoice();
+        if(!LinkService.screen.active) LinkService.screen=new LinkService.Screen(false,"BT / "+reason,Reception.EMPTY);
         note(reason);
         new Thread(()->{
             try (TrialLog log=new TrialLog(LinkService.logs(this))) {
@@ -243,7 +306,10 @@ public final class MainActivity extends Activity {
         return Build.VERSION.SDK_INT<31 ||
                 checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED;
     }
+    private void finishChoice() { choosing=false;activate(); }
     private void choose() {
+        if(choosing || service==null) return;
+        choosing=true;service.visible(false);
         if (!allowed()) {
             requestPermissions(Build.VERSION.SDK_INT>=33?
                     new String[]{Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.POST_NOTIFICATIONS}:
@@ -274,12 +340,8 @@ public final class MainActivity extends Activity {
             }
             new AlertDialog.Builder(this).setTitle("ELM327 を選択")
                     .setItems(labels,(dialog,i)->{
-                        if (LinkService.screen.active) return;
-                        try {
-                            startForegroundService(new Intent(this,LinkService.class)
-                                    .putExtra("address",dev.get(i).getAddress()));
-                        } catch (RuntimeException e) { blocked("開始失敗 "+e.getMessage()); }
-                    }).setNegativeButton("戻る",null).show();
+                        if(service!=null) service.selectEcu(dev.get(i).getAddress());
+                    }).setOnDismissListener(d->finishChoice()).setNegativeButton("戻る",null).show();
         } catch (RuntimeException e) { blocked("Bluetooth 取得失敗 "+e.getMessage()); }
     }
     private void listLogs() {

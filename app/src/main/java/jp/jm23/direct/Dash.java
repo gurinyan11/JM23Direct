@@ -22,11 +22,35 @@ final class Dash extends View {
     private String usb="USB 待機";
     private int packets;
     private boolean calibrated;
-    void attitude(WitAngles.Sample sample,WitAngles.Zero zero,String caption,int count) {
+    private boolean ja;
+    void attitude(UsbHub hub,WitAngles.Zero zero,long now) {
+        WitAngles.Sample sample=hub==null?null:hub.angles.live(now);
+        int available=0;
+        for(int i=0;i<4;i++) {
+            Tires.Report r=hub==null?null:hub.tires.current(i,now);
+            sensors.pressure[i]=r==null?null:r.pressure;
+            sensors.temp[i]=r==null?null:r.temp;
+            sensors.status[i]=r!=null?r.status(ja):hub!=null && hub.tires.wheels[i]!=null?
+                    (ja?"更新停止":"STALE"):null;
+            if(sensors.pressure[i]!=null) available++;
+        }
+        String state=hub==null?"":hub.caption(hub.tpms,now);
+        if(!ja) {
+            switch(state) {
+                case "受信中": state="RX";break;
+                case "未受信": state="NO DATA";break;
+                case "許可待ち": state="PERMISSION";break;
+                case "判定中": state="PROBING";break;
+                case "停止": state="OFF";break;
+                case "四輪待ち": state="WAITING";break;
+            }
+        }
+        sensors.message="TPMS  "+available+"/4  "+state;
+        sensors.complete=available==4;
         sensors.roll=sample==null?null:(int)Math.round(zero.roll(sample));
         sensors.pitch=sample==null?null:(int)Math.round(zero.pitch(sample));
-        usb=caption;
-        packets=count;
+        usb="WT901C "+(hub==null?"":hub.caption(hub.tilt,now));
+        packets=hub==null?0:hub.angles.count;
         calibrated=zero!=WitAngles.RAW;
         invalidate();
     }
@@ -36,7 +60,7 @@ final class Dash extends View {
         select(false,true);
     }
     void select(boolean showTilt,boolean japanese) {
-        tilt=showTilt;
+        tilt=showTilt;ja=japanese;
         cluster.setJapanese(japanese);
         setContentDescription(tilt?"傾斜・TPMS。タップでUSB状態と水平設定":"エンジン・燃料。タップで通信状態");
         invalidate();
@@ -77,7 +101,7 @@ final class Dash extends View {
             text(c,usb,.065f*w,bottom,22,color,Paint.Align.LEFT,.4f*w);
             text(c,"RX  "+packets,.585f*w,bottom,21,FG,Paint.Align.RIGHT,.14f*w);
             text(c,calibrated?"補正済":"未補正",.682f*w,bottom,20,SUB,Paint.Align.CENTER,.115f*w);
-            text(c,"タップで傾斜設定",.955f*w,bottom,20,FG,Paint.Align.RIGHT,.21f*w);
+            text(c,"設定・機器管理",.955f*w,bottom,20,FG,Paint.Align.RIGHT,.21f*w);
             return;
         }
         int status=live?(s.overflow || screen.rx.holding ? AMBER : MINT):(screen.active || screen.text.contains("/") ? AMBER : SUB);
