@@ -139,7 +139,7 @@ public final class Instruments {
             return;
         }
         g.text(angle==0?"":angle>0?pos:neg,x-50,439,25,GREEN,!japanese);
-        digits(""+abs(angle),x+30,439,47,BLUE);
+        digits(""+abs(angle),x+30,439,abs(angle)>=100?34:47,BLUE);
         g.text("°",x+82,425,31,BLUE,false);
         for(int j=-4;j<=4;j++) {
             float a=x+177+j*18;
@@ -152,7 +152,8 @@ public final class Instruments {
     public void tilt(Attitude d) {
         if(car==null) car=new Truck();
         boolean waiting=d.roll==null || d.pitch==null;
-        car.render(waiting?0:d.roll,waiting?0:d.pitch);
+        // Keep the artwork inside its tested travel. Digits retain the full reading.
+        car.render(waiting?0:max(-20,min(20,d.roll)),waiting?0:max(-20,min(20,d.pitch)));
         boolean tiresMissing=true;
         for(int i=0;i<4;i++) if(d.pressure[i]!=null || d.temp[i]!=null) tiresMissing=false;
         if(waiting || tiresMissing) {

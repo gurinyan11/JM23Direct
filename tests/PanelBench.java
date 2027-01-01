@@ -60,6 +60,8 @@ public final class PanelBench implements Instruments.Ink {
             try {panel.tilt(a);}
             catch(AssertionError ex){throw new AssertionError("clipped at "+a.roll+", "+a.pitch,ex);}
         }
+        a.roll=179; a.pitch=-78;
+        panel.tilt(a);
         System.out.println("PASS panel scales, state, wheel directions and 1681 poses");
     }
 }

@@ -19,6 +19,17 @@ final class Dash extends View {
     private final CanvasInk cluster=new CanvasInk();
     private final Instruments.Drive readings=new Instruments.Drive();
     private final Instruments.Attitude sensors=new Instruments.Attitude();
+    private String usb="USB 待機";
+    private int packets;
+    private boolean calibrated;
+    void attitude(WitAngles.Sample sample,WitAngles.Zero zero,String caption,int count) {
+        sensors.roll=sample==null?null:(int)Math.round(zero.roll(sample));
+        sensors.pitch=sample==null?null:(int)Math.round(zero.pitch(sample));
+        usb=caption;
+        packets=count;
+        calibrated=zero!=WitAngles.RAW;
+        invalidate();
+    }
     private float unit;
     Dash(Context ctx) {
         super(ctx);
@@ -27,7 +38,7 @@ final class Dash extends View {
     void select(boolean showTilt,boolean japanese) {
         tilt=showTilt;
         cluster.setJapanese(japanese);
-        setContentDescription((tilt?"傾斜・TPMS":"エンジン・燃料")+"。タップで通信状態");
+        setContentDescription(tilt?"傾斜・TPMS。タップでUSB状態と水平設定":"エンジン・燃料。タップで通信状態");
         invalidate();
     }
     void update(LinkService.Screen next) {
@@ -60,6 +71,15 @@ final class Dash extends View {
         cluster.draw(c,getWidth(),(int)(h*.865f),s==null?null:readings,tilt?sensors:null);
         line(c,.023f*w,h*.865f,.977f*w,h*.865f);
         float bottom=h*.931f;
+        if(tilt) {
+            int color=sensors.roll==null?AMBER:MINT;
+            ink.setStyle(Paint.Style.FILL); ink.setColor(color); c.drawCircle(.046f*w,bottom,6*u,ink);
+            text(c,usb,.065f*w,bottom,22,color,Paint.Align.LEFT,.4f*w);
+            text(c,"RX  "+packets,.585f*w,bottom,21,FG,Paint.Align.RIGHT,.14f*w);
+            text(c,calibrated?"補正済":"未補正",.682f*w,bottom,20,SUB,Paint.Align.CENTER,.115f*w);
+            text(c,"タップで傾斜設定",.955f*w,bottom,20,FG,Paint.Align.RIGHT,.21f*w);
+            return;
+        }
         int status=live?(s.overflow || screen.rx.holding ? AMBER : MINT):(screen.active || screen.text.contains("/") ? AMBER : SUB);
         ink.setStyle(Paint.Style.FILL); ink.setColor(status); c.drawCircle(.046f*w,bottom,6*u,ink);
         text(c,screen.caption(),.065f*w,bottom,22,status,Paint.Align.LEFT,.5f*w);

@@ -1,4 +1,27 @@
-> **feature/vfd-panel**　[採用した画面とデモの使い方](PANEL.md)。この枝の本体は v0.1.2-ui3 で、日本語VFDを標準にしています。以下は分岐元 main の通信試験版の説明です。
+# JM23 Direct v0.1.3（WT901C-TTL）
+
+`feature/wt901c-tilt` は採用済みのVFD画面にUSB傾斜計を追加した本体用ブランチです。[操作方法と記録の取り出し](PANEL.md)を参照してください。ELM327の処理は従来どおりです。
+
+## AndroidIDEでの更新
+
+既存の作業ツリーに未保存の変更がない状態で実行します。初回の checkout はリモートの同名ブランチを追跡します。
+
+```sh
+cd /storage/internal_new/project/JM23Direct &&
+export JAVA_HOME=/opt/java/jdk-17.0.20.1+1 &&
+export PATH="$JAVA_HOME/bin:$PATH" &&
+git fetch origin &&
+git checkout feature/wt901c-tilt &&
+git pull --ff-only origin feature/wt901c-tilt &&
+sh tests/run.sh &&
+./gradlew :app:assembleDebug
+```
+
+出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.3-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは4です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
+
+---
+
+以下は分岐元 main の記録です。上記のブランチに main の更新コマンドを重ねて実行する必要はありません。
 
 # JM23 Direct v0.1.2
 

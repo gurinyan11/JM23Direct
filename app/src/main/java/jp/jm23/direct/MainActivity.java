@@ -22,6 +22,9 @@ public final class MainActivity extends Activity {
     private Button link, logs, drive, tilt, language;
     private boolean japanese=true, showTilt;
     private Dash dash;
+    private TiltUsb sensor;
+    private WitAngles.Zero zero=WitAngles.RAW;
+    private boolean started;
     private File chosen;
     private boolean active;
     private final Runnable tick=new Runnable(){
@@ -33,11 +36,11 @@ public final class MainActivity extends Activity {
                 style(link,active?0xFF643B36:0xFF137E70,0x00000000);
                 logs.setEnabled(!active);
                 logs.setAlpha(active?0.45f:1f);
-                if (active) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                dash.setKeepScreenOn(active || showTilt);
             }
             dash.update(s);
-            ui.postDelayed(this,250);
+            if(showTilt) updateTilt();
+            ui.postDelayed(this,showTilt?100:250);
         }
     };
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
@@ -65,6 +68,9 @@ public final class MainActivity extends Activity {
         style(tilt,angles?0xff126068:0xff0b202c,0);
         language.setText(japanese?"EN":"日本語");
         dash.select(angles,japanese);
+        dash.setKeepScreenOn(active || angles);
+        if(!angles) sensor.stop();
+        else if(started) updateTilt();
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -96,6 +102,10 @@ public final class MainActivity extends Activity {
         style(link,0xFF137E70,0);
         page.addView(row,-1,-2);
         dash=new Dash(this);
+        sensor=new TiltUsb(this);
+        SharedPreferences reference=getSharedPreferences("wt901c",MODE_PRIVATE);
+        if(reference.contains("x") && reference.contains("y"))
+            zero=new WitAngles.Zero(reference.getFloat("x",0),reference.getFloat("y",0));
         japanese=state==null || state.getBoolean("japanese",true);
         select(state!=null && state.getBoolean("tilt",false));
         drive.setOnClickListener(v->select(false));
@@ -112,6 +122,7 @@ public final class MainActivity extends Activity {
         });
         logs.setOnClickListener(v->listLogs());
         dash.setOnClickListener(v->{
+            if(showTilt) { tiltMenu(); return; }
             LinkService.Screen s=LinkService.screen;
             Reception rx=s.rx;
             String m=s.caption()+"\n有効応答  "+rx.count()+" 回"
@@ -125,8 +136,93 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("閉じる",null).show();
         });
     }
-    @Override protected void onStart() { super.onStart(); tick.run(); }
-    @Override protected void onStop() { ui.removeCallbacks(tick); super.onStop(); }
+    @Override protected void onStart() { super.onStart(); started=true; tick.run(); }
+    @Override protected void onStop() {
+        started=false;
+        ui.removeCallbacks(tick);
+        sensor.stop();
+        super.onStop();
+    }
+    @Override protected void onDestroy() { sensor.destroy(); super.onDestroy(); }
+    private void updateTilt() {
+        long now=SystemClock.elapsedRealtime();
+        sensor.poll(now);
+        dash.attitude(sensor.angles.live(now),zero,sensor.caption(now),sensor.angles.count);
+    }
+    private void tiltMenu() {
+        long now=SystemClock.elapsedRealtime();
+        WitAngles.Sample s=sensor.angles.live(now);
+        String detail=sensor.details(now);
+        if(s!=null) detail+=String.format(Locale.US,
+                "\nX %+.2f°　Y %+.2f°\n右下がり %+.2f°　前上がり %+.2f°",
+                s.x,s.y,zero.roll(s),zero.pitch(s));
+        String[] items={"水平を設定","水平補正を解除","直近30秒の角度をCSV保存","USB 再接続・機器選択"};
+        // A platform dialog title can truncate the raw axes on the S8 landscape display.
+        TextView report=new TextView(this);
+        report.setText(detail);
+        report.setTextSize(15);
+        report.setTextColor(0xffacf6e4);
+        report.setPadding(dp(18),dp(10),dp(18),dp(6));
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(report);
+        int limit=getResources().getDisplayMetrics().heightPixels/3;
+        report.measure(View.MeasureSpec.makeMeasureSpec(getResources().getDisplayMetrics().widthPixels/2,
+                View.MeasureSpec.AT_MOST),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        LinearLayout header=new LinearLayout(this);
+        header.addView(scroll,-1,Math.min(limit,report.getMeasuredHeight()));
+        new AlertDialog.Builder(this).setCustomTitle(header).setItems(items,(d,i)->{
+            switch(i) {
+                case 0:
+                    new AlertDialog.Builder(this).setTitle("現在の姿勢を水平として保存")
+                        .setMessage("平坦な場所に停車し、車体が静止してから設定してください。次回起動時もこの基準を使います。")
+                        .setPositiveButton("設定",(a,b)->{
+                            WitAngles.Zero ref=sensor.angles.reference(SystemClock.elapsedRealtime());
+                            if(ref==null) note("受信中に約1秒静止してから設定してください");
+                            else storeZero(ref);
+                        }).setNegativeButton("戻る",null).show();
+                    break;
+                case 1:
+                    new AlertDialog.Builder(this).setTitle("水平補正を解除しますか？")
+                        .setPositiveButton("解除",(a,b)->storeZero(WitAngles.RAW))
+                        .setNegativeButton("戻る",null).show();
+                    break;
+                case 2: saveTilt(); break;
+                case 3: reconnectTilt(); break;
+            }
+        }).setNegativeButton("閉じる",null).show();
+    }
+    private void storeZero(WitAngles.Zero ref) {
+        SharedPreferences.Editor edit=getSharedPreferences("wt901c",MODE_PRIVATE).edit();
+        if(ref==WitAngles.RAW) edit.remove("x").remove("y");
+        else edit.putFloat("x",(float)ref.x).putFloat("y",(float)ref.y);
+        edit.apply();
+        zero=ref;
+        note(ref==WitAngles.RAW?"水平補正を解除しました":"水平基準を保存しました");
+    }
+    private void reconnectTilt() {
+        try {
+            List<android.hardware.usb.UsbDevice> list=sensor.candidates();
+            if(list.size()<2) { sensor.retry(-1); return; }
+            String[] names=new String[list.size()];
+            for(int i=0;i<list.size();i++)
+                names[i]="CH340G  #"+list.get(i).getDeviceId()+"  "+list.get(i).getDeviceName();
+            new AlertDialog.Builder(this).setTitle("WT901C の変換器を選択")
+                    .setItems(names,(d,i)->sensor.retry(list.get(i).getDeviceId()))
+                    .setNegativeButton("戻る",null).show();
+        } catch(RuntimeException ex) { note("USB機器の取得失敗 "+ex.getMessage()); }
+    }
+    private void saveTilt() {
+        List<WitAngles.Sample> rows=sensor.angles.snapshot();
+        if(rows.isEmpty()) { note("角度データがありません"); return; }
+        WitAngles.Zero ref=zero;
+        new Thread(()->{
+            try {
+                File log=WitAngles.write(LinkService.logs(this),rows,ref);
+                export(log,null);
+            } catch(IOException ex) { ui.post(()->note("角度CSV保存失敗 "+ex.getMessage())); }
+        },"jm23-tilt-save").start();
+    }
+
     @Override protected void onSaveInstanceState(Bundle b) {
         b.putBoolean("tilt",showTilt);
         b.putBoolean("japanese",japanese);

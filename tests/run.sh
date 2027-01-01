@@ -9,3 +9,5 @@ java -cp "$dir" jp.jm23.direct.Bench
 panel=app/src/main/java/jp/jm23/panel
 javac -encoding UTF-8 -d "$dir" "$panel/Caption.java" "$panel/Pose.java" "$panel/Truck.java" "$panel/Instruments.java" tests/PanelBench.java
 java -cp "$dir" jp.jm23.panel.PanelBench
+javac -encoding UTF-8 -d "$dir" "$src/WitAngles.java" tests/TiltBench.java
+java -cp "$dir" jp.jm23.direct.TiltBench
