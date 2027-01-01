@@ -7,16 +7,20 @@ import java.util.*;
 
 /** Bounded event history on the main thread. Never write files from a USB reader. */
 final class UsbHistory {
+    TrialLog session;
+    WitAngles.Zero zero=WitAngles.RAW;
     private final ArrayDeque<String> rows=new ArrayDeque<>();
     private void append(String line) {
         if(rows.size()>=2000) rows.removeFirst();
         rows.addLast(line);
     }
     void event(int id,String type,String event,String info) {
+        if(session!=null) session.usb(id,type,event,info);
         append(System.currentTimeMillis()+","+id+","+type+","+event+",,,,,,,\""+
                 info.replace("\"","\"\"").replace('\n',' ').replace('\r',' ')+"\"");
     }
     void frame(int id,String type,SensorProfile.Event e) {
+        if(session!=null) session.frame(id,type,e,zero);
         TpmsValueDecoder.Reading r=e.tire;
         if(r==null) return; // Tilt retains its own 30 s export.
         append(String.format(Locale.US,"%d,%d,%s,FRAME,%s,%s,%d,%.4f,%d,0x%02X,",

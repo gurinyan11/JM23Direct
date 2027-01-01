@@ -1,6 +1,29 @@
-# JM23 Direct v0.1.4（ECU・WT901C・TPMS）
+# JM23 Direct v0.1.5（統合ログ）
 
-`feature/usb-sensors` は実車で使用した v0.1.3（bdf95dd）からの更新です。接続操作をまとめ、JM23TPMS ver11 の受信・換算処理を取り込みました。燃料積算・ODO・旧アプリの保存データには触れません。
+`feature/session-log` は v0.1.4（3d48893）の接続管理に、ECU・WT901C・TPMS共通の記録を追加しました。ECUの要求や換算、USB識別、燃料積算・ODO・旧アプリの保存データは変更していません。
+
+## ログを取り出す
+
+「ログ」→ `JM23_日時_SESSION.csv` →「Download に保存」で、その接続の全系統を1ファイルにコピーします。出力先は `Download/JM23_DIRECT/` です。「保存先を選択」も使えます。アプリ内の原本は残ります。旧版のログや単独の診断用CSVも同じ一覧から保存できます。
+
+- 自動接続または「接続」で記録を開始します。ECU未接続でも記録します。画面切替、個別停止、Bluetooth再試行、USBの抜き差しではファイルを分けません。
+- 「● 記録中」は通信を続けたまま途中までコピーできます。コピー後に受信した内容はアプリ内の原本に追記されます。全区間が必要なときは「全切断」後に保存します。
+- 全切断・ACC OFF受信・サービスの正常終了で `SESSION_END` を書き込みます。ACC復帰時は新しいCSVに `RESUME` と受け取った通知名を残します。強制終了や突然の電源断では末尾が残らないことがあります。
+- 1つの書き込みスレッドで約1秒ごとにバッファを出し、約5秒ごとと終了時に同期します。記録待ちが上限に達した場合は通信を優先し、欠落件数を `DROPPED` に記録します。
+- 旧ECU用の12 MB制限を外しています。空き容量が64 MiB未満になるか書き込みに失敗すると、その区間の記録を停止し「ログ ⚠」で知らせます。受信処理は継続します。古いログは自動削除しません。容量を確保した後は全切断・再接続で記録を再開します。
+
+## CSVの読み方
+
+1行が1件の受信または状態変化です。別系統の前回値は埋めません。UTF-8（BOM付き）で、先頭17列は従来のECU CSVと同じ順です。列数は合計34です。
+
+| 列 | 内容 |
+|---|---|
+| `epoch_ms`、`session_ms`、`seq` | 端末日時、記録開始からの経過ミリ秒、記録受付順。USB識別中に保留した先頭フレームも実際の受信時刻を保持するため、時系列比較では `session_ms` と `seq` の順で数値ソートします。 |
+| `source`、`event`、`detail` | 発生元、イベント、補足。ECUの `RX_PARTIAL` や `RX_FULL_WARN` の前後で、他の受信や切断を確認できます。 |
+| `command`、`elapsed_ms`、`reply`、ECU各列、`control1` | ECUコマンド、応答所要時間、生応答、換算値、燃料制御1の値。 |
+| `usb_id`、`hex` | USB接続時の端末内IDと検証済みフレーム。追加プロファイルもこの欄を使います。 |
+| `position` から `flags` | TPMSの位置、圧力raw・bar、温度、フラグ。SPも記録します。USB受信日時からタイヤセンサー自身の送信時刻は判定できません。 |
+| `x_deg` から `pitch_up_deg` | WT901Cの角度、各フレーム反映時の水平基準、補正後のロール・ピッチ。 |
 
 ## S8MSでの初回確認
 
@@ -8,7 +31,7 @@
 2. Directを起動し、最初にペアリング済みのOBDIIを選択します。接続先は次回以降も保持します。AndroidがUSB許可を求めたら各機器を確認して許可します。
 3. 「走行」でECUのRX増加を確認します。「傾斜・TPMS」で角度と四輪の値を確認し、いったん「走行」に戻って再度「傾斜・TPMS」を開きます。角度のRXと四輪の受信回数が進んでいるか、画面タップで確認します。
 4. 停車中にUSBを片方ずつ外し、残りの受信、取り外した側の表示失効、挿し戻し後の再識別を確認します。ACC OFF/ON後の復帰は別に確認します。ハブ側で両方が切れた場合はUSB履歴のCLOSEとATTACHも確認します。
-5. 左上「JM23 DIRECT」→「USB・TPMS履歴をCSV保存」。直近2,000件をアプリ内に保存し、`Download/JM23_DIRECT/` へコピーします。保存前の履歴はメモリ内に限ります。ECUのCSVは全切断後に「ログ」から取り出します。
+5. 「ログ」から記録中の統合CSVを保存します。全切断後、同じ原本を再度保存し、両方の末尾と各系統の受信を比較します。途中のコピーに `SESSION_END` がないのは正常です。
 
 [機器管理と判定条件](PANEL.md)を参照してください。下記のテストはビルド環境での検査です。S8MSでの同時通信、ACC通知、USB再許可、ハブ動作の確認は実車で行います。
 
@@ -21,20 +44,20 @@ cd /storage/internal_new/project/JM23Direct &&
 export JAVA_HOME=/opt/java/jdk-17.0.20.1+1 &&
 export PATH="$JAVA_HOME/bin:$PATH" &&
 git fetch origin &&
-git checkout feature/usb-sensors &&
-git pull --ff-only origin feature/usb-sensors &&
+git checkout feature/session-log &&
+git pull --ff-only origin feature/session-log &&
 sh tests/run.sh &&
 ./gradlew :app:assembleDebug
 ```
 
-出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.4-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは5です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
+出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.5-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは6です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
 
 ## USB拡張とテスト
 
 - 新しい通信形式には、受信バッファを個別に持つ `SensorProfile.Decoder` と検証済みデータの反映・クリア処理を用意します。通信速度、識別待ち時間、無応答時間は機種ごとに指定します。
 - 同じ変換器なら `UsbHub` で `register(Ch340Port.DRIVER, profile)` を追加します。別方式の変換器は `UsbPort` とVID/PIDを指定するDriverを追加します。登録した機器だけを開きます。機器管理メニューは登録済みのプロファイルから生成します。表示項目やCSV固有の列は個別に実装します。
 - 同一プロファイルは同時に1台。全く同一のデータを送る複数個体の固定割り当ては未対応です。未登録のCH340機器も同一VID/PIDの場合は識別のためにポートを開き、速度を切り替えます。機器本体へのシリアル送信は行いません。
-- `sh tests/run.sh` でECU、表示、傾斜、TPMSを検査します。追加で絶対パスの旧JM23TPMS ver11 CSV、Direct傾斜CSVの順に2引数を渡すと両方を照合できます。実ログはリポジトリに含めません。
+- `sh tests/run.sh` でECU、表示、傾斜、TPMS、統合ログと記録中の取り出しを検査します。追加で絶対パスの旧JM23TPMS ver11 CSV、Direct傾斜CSVの順に2引数を渡すと両方を照合できます。実ログはリポジトリに含めません。
 - `sh tests/usb.sh` でUSB管理の模擬試験を実行します。JVM上でAndroid APIを代用し、2台の順序入替、権限拒否・再許可、個別停止、抜き差し、全停止と再開、第3の架空デバイスを確認します。
 
 ---

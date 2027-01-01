@@ -62,10 +62,13 @@ public class UsbBench {
         long t=SystemClock.elapsedRealtime();
         do {SystemClock.sleep(10);Handler.drain();} while(SystemClock.elapsedRealtime()-t<ms);
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         for(int api:new int[]{29,35}){
             Build.VERSION.SDK_INT=api;
             Context c=new Context(); UsbManager m=c.m; UsbHub hub=new UsbHub(c);
+            java.io.File dir=java.nio.file.Files.createTempDirectory("jm23-usb-").toFile();
+            TrialLog log=new TrialLog(dir,SystemClock::elapsedRealtime,"TEST");
+            hub.history.session=log;
             try {
                 m.map.put("other",new UsbDevice(1));hub.scan(true);assert m.requests==0;
                 int first=api==29?2:3;
@@ -104,7 +107,7 @@ public class UsbBench {
                 SensorProfile extra=new SensorProfile("TEST",4800,500,2000,()->new SensorProfile.Decoder(){
                     public long rejected(){return 0;}
                     public void feed(byte[] b,int n,long t,long epoch,java.util.function.Consumer<SensorProfile.Event> out){
-                        if(n==1 && b[0]==42)out.accept(new SensorProfile.Event(epoch,"2A",()->received[0]++,null));
+                        if(n==1 && b[0]==42)out.accept(new SensorProfile.Event(epoch,t,"2A",()->received[0]++,null,null));
                     }
                 },()->received[0]=0);
                 hub.register(driver,extra);
@@ -114,7 +117,15 @@ public class UsbBench {
                 m.map.remove("extra");hub.scan(true);pump(100);
                 assert received[0]==0 && hub.angles.count>count && hub.tires.reports>reports;
                 System.out.println("PASS simulated dual CH340 API "+api+" permission, detach, resume, stop and third USB profile");
-            } finally {hub.destroy();pump(150);}
+            } finally {hub.destroy();pump(150);log.close();}
+            List<String> rows=java.nio.file.Files.readAllLines(log.file.toPath());
+            for(String type:new String[]{"WT901C","TPMS","TEST"}) {
+                assert rows.stream().anyMatch(r->r.contains(",FRAME,") && r.contains(","+type+","));
+                assert rows.stream().anyMatch(r->r.contains(",CLOSE,") && r.contains(","+type+","));
+            }
+            assert log.lost==0 && dir.list().length==1;
+            java.nio.file.Files.delete(log.file.toPath());java.nio.file.Files.delete(dir.toPath());
+            System.out.println("PASS all three USB profiles share one CSV, simulated API "+api);
         }
     }
 }

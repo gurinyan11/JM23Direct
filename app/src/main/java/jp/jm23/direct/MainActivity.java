@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private WitAngles.Zero zero=WitAngles.RAW;
     private File chosen;
     private boolean active;
+    private String problem;
     private final Runnable tick=new Runnable(){
         @Override public void run() {
             LinkService.Screen s=LinkService.screen;
@@ -58,8 +59,14 @@ public final class MainActivity extends Activity {
 
                 dash.setKeepScreenOn(active || showTilt);
             }
-            logs.setEnabled(!s.active);
-            logs.setAlpha(s.active?0.45f:1f);
+            String issue=service==null?null:service.logProblem();
+            if(!Objects.equals(problem,issue)) {
+                boolean warn=problem==null || (issue!=null && !issue.startsWith("ログ欠落"));
+                problem=issue;
+                logs.setText(issue==null?"ログ":"ログ ⚠");
+                logs.setTextColor(issue==null?0xFFEAF8F6:0xFFFFBE56);
+                if(warn && issue!=null) note(issue);
+            }
             dash.update(s);
             if(showTilt) updateTilt();
             ui.postDelayed(this,showTilt?100:250);
@@ -238,6 +245,7 @@ public final class MainActivity extends Activity {
         else edit.putFloat("x",(float)ref.x).putFloat("y",(float)ref.y);
         edit.apply();
         zero=ref;
+        if(service!=null)service.setZero(ref);
         note(ref==WitAngles.RAW?"水平補正を解除しました":"水平基準を保存しました");
     }
     private void devices() {
@@ -296,11 +304,7 @@ public final class MainActivity extends Activity {
         finishChoice();
         if(!LinkService.screen.active) LinkService.screen=new LinkService.Screen(false,"BT / "+reason,Reception.EMPTY);
         note(reason);
-        new Thread(()->{
-            try (TrialLog log=new TrialLog(LinkService.logs(this))) {
-                log.event("BT_UNAVAILABLE","API "+Build.VERSION.SDK_INT+" / "+reason);
-            } catch (IOException ex) { ui.post(()->note("CSV記録失敗 "+ex.getMessage())); }
-        },"jm23-bt-report").start();
+        if(service!=null)service.unavailable(reason);
     }
     private boolean allowed() {
         return Build.VERSION.SDK_INT<31 ||
@@ -345,15 +349,28 @@ public final class MainActivity extends Activity {
         } catch (RuntimeException e) { blocked("Bluetooth 取得失敗 "+e.getMessage()); }
     }
     private void listLogs() {
-        if (LinkService.screen.active) return;
-        File[] files=LinkService.logs(this).listFiles((d,n)->n.endsWith(".csv"));
-        if (files==null || files.length==0) { note("接続試験の記録はありません"); return; }
-        Arrays.sort(files,Collections.reverseOrder());
-        String[] labels=new String[files.length];
-        for (int i=0;i<files.length;i++) labels[i]=files[i].getName()+"    "+(files[i].length()+1023)/1024+" KB";
-        new AlertDialog.Builder(this).setTitle("通信ログ  /  新しい順").setItems(labels,(d,i)->{
+        new Thread(()->{
+            File[] files=LinkService.logs(this).listFiles((d,n)->n.endsWith(".csv"));
+            if(files==null || files.length==0) {
+                ui.post(()->note("ログはまだありません"));return;
+            }
+            Arrays.sort(files,Collections.reverseOrder());
+            // Keep an active session accessible even if the wall clock changed.
+            Set<File> open=new HashSet<>();
+            for(File f:files) if(TrialLog.recording(f))open.add(f);
+            Arrays.sort(files,Comparator.comparing(f->!open.contains(f)));
+            String[] labels=new String[files.length];
+            for(int i=0;i<files.length;i++) {
+                File f=files[i];
+                labels[i]=(open.contains(f)?"● 記録中  ":"")+f.getName()+"  "+(f.length()+1023)/1024+" KB";
+            }
+            ui.post(()->{ if(!isFinishing() && !isDestroyed() && resumed) showLogs(files,labels); });
+        },"jm23-log-list").start();
+    }
+    private void showLogs(File[] files,String[] labels) {
+        new AlertDialog.Builder(this).setTitle(problem==null?"通信ログ  /  統合CSV・従来のログ":problem).setItems(labels,(d,i)->{
             chosen=files[i];
-            new AlertDialog.Builder(this).setTitle(chosen.getName()).setMessage("アプリ内の原本を残してコピーします。")
+            new AlertDialog.Builder(this).setTitle(chosen.getName()).setMessage(TrialLog.recording(chosen)?"通信を続けたまま、保存時点までの記録をコピーします。":"アプリ内の原本を残してコピーします。")
                     .setPositiveButton("Download に保存",(a,b)->export(chosen,null))
                     .setNeutralButton("保存先を選択",(a,b)->{
                         try {
@@ -374,6 +391,8 @@ public final class MainActivity extends Activity {
             ContentResolver cr=getContentResolver();
             Uri dest=target;
             try {
+                long limit=TrialLog.exportLength(f);
+                if(limit==0) throw new IOException("空のログです");
                 if (dest==null) {
                     ContentValues values=new ContentValues();
                     values.put(MediaStore.MediaColumns.DISPLAY_NAME,f.getName());
@@ -385,8 +404,7 @@ public final class MainActivity extends Activity {
                 if (dest==null) throw new IOException("保存先を作成できません");
                 try (InputStream is=new FileInputStream(f); OutputStream os=cr.openOutputStream(dest,"w")) {
                     if (os==null) throw new IOException("保存先を開けません");
-                    byte[] buf=new byte[16384]; int len;
-                    while ((len=is.read(buf))!=-1) os.write(buf,0,len);
+                    TrialLog.copy(is,os,limit);
                 }
                 if (target==null) {
                     ContentValues done=new ContentValues();

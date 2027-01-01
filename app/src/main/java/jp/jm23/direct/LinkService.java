@@ -32,6 +32,36 @@ public final class LinkService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Session session;
     private SharedPreferences settings;
+    private TrialLog log,lastLog;
+    private void begin(String reason) {
+        if(log!=null)return;
+        log=new TrialLog(logs(this),SystemClock::elapsedRealtime,
+                reason+" / v"+BuildConfig.VERSION_NAME+" / API "+Build.VERSION.SDK_INT);
+        usb.history.session=log;
+        log.event(ecuEnabled?"ENABLED":"DISABLED","ECU");
+        for(SensorProfile p:usb.profiles)
+            log.mark(p.label,usb.enabled(p)?"ENABLED":"DISABLED","USB");
+        setZero(usb.history.zero);
+    }
+    void setZero(WitAngles.Zero zero) {
+        usb.history.zero=zero;
+        if(log!=null)log.mark("WT901C",zero==WitAngles.RAW?"ZERO_OFF":"ZERO_SET","x="+zero.x+" y="+zero.y);
+    }
+    private void end(String reason) {
+        if(log==null)return;
+        usb.history.session=null;
+        log.finish(reason);
+        lastLog=log;log=null;
+    }
+    void unavailable(String why) {
+        if(log!=null)log.event("BT_UNAVAILABLE",why);
+    }
+    String logProblem() {
+        TrialLog current=log==null?lastLog:log;
+        if(current==null)return null;
+        if(current.error!=null)return "ログ停止  "+current.error;
+        return current.lost==0?null:"ログ欠落  "+current.lost+"件";
+    }
     UsbHub usb;
     private boolean wanted,ecuEnabled,sleeping,visible,foreground;
     private String address;
@@ -54,10 +84,12 @@ public final class LinkService extends Service {
             boolean off=action.endsWith(".ACCOFF");
             if(sleeping==off) return;
             sleeping=off;
-            usb.history.event(-1,"","POWER",action);
+            if(!off)begin(action);
+            if(log!=null)log.mark("SYSTEM",off?"ACC_OFF":"RESUME",action);
             if(off) {
                 usb.stop();
                 haltEcu("ACC OFF");
+                end("ACC OFF");
             } else {
                 retryAt=0;delay=5;
                 refresh();
@@ -71,8 +103,12 @@ public final class LinkService extends Service {
         ecuEnabled=settings.getBoolean("ecu",true);
         address=settings.getString("address",null);
         usb=new UsbHub(this);
+        SharedPreferences ref=getSharedPreferences("wt901c",MODE_PRIVATE);
+        if(ref.contains("x") && ref.contains("y"))
+            usb.history.zero=new WitAngles.Zero(ref.getFloat("x",0),ref.getFloat("y",0));
         for(SensorProfile p:usb.profiles)
             if(!settings.getBoolean(p.label,true)) usb.enable(p,false);
+        if(wanted)begin("AUTO");
         IntentFilter f=new IntentFilter();
         for(String vendor:new String[]{"com.glsx.boot.","com.fyt.boot."}) {
             f.addAction(vendor+"ACCOFF");f.addAction(vendor+"ACCON");
@@ -94,11 +130,13 @@ public final class LinkService extends Service {
         sleeping=false;
         settings.edit().putBoolean("all",start).apply();
         if(start) {
+            begin("CONNECT");
             retryAt=0;delay=5;
             refresh();
         } else {
             haltEcu("停止");
             usb.stop();
+            end("全切断");
             if(foreground) stopForeground(STOP_FOREGROUND_REMOVE);
             foreground=false;
             stopSelf();
@@ -112,6 +150,7 @@ public final class LinkService extends Service {
     }
     void enableEcu(boolean value) {
         ecuEnabled=value;
+        if(log!=null)log.event(value?"ENABLED":"DISABLED","機器管理");
         settings.edit().putBoolean("ecu",value).apply();
         retryAt=0;delay=5;
         if(!value) haltEcu("ECU 停止");
@@ -119,15 +158,22 @@ public final class LinkService extends Service {
     }
     void enableUsb(SensorProfile p,boolean value) {
         settings.edit().putBoolean(p.label,value).apply();
+        if(log!=null)log.mark(p.label,value?"ENABLED":"DISABLED","機器管理");
         usb.enable(p,value);
         refresh();
     }
     private void haltEcu(String reason) {
-        if(session!=null) session.cancel();
+        if(session!=null) {
+            if(log!=null)log.event("STOP_REQUEST",reason);
+            session.cancel();
+        }
         screen=new Screen(session!=null,reason,Reception.EMPTY);
     }
     private void idle(String reason) {
-        if(screen.active || !reason.equals(screen.text)) screen=new Screen(false,reason,Reception.EMPTY);
+        if(screen.active || !reason.equals(screen.text)) {
+            if(log!=null)log.event("WAIT",reason);
+            screen=new Screen(false,reason,Reception.EMPTY);
+        }
     }
     private void refresh() {
         if(!wanted || sleeping) return;
@@ -150,7 +196,7 @@ public final class LinkService extends Service {
                 idle("ペアリングを確認");return;
             }
             screen=new Screen(true,"Bluetooth 接続中",Reception.EMPTY);
-            session=new Session(address);
+            session=new Session(address,log);
             session.start();
         } catch(RuntimeException e) {
             session=null; failed(describe(e),Reception.EMPTY);
@@ -158,6 +204,7 @@ public final class LinkService extends Service {
     }
     private void failed(String reason,Reception rx) {
         if(rx.count()>0) delay=5;
+        if(log!=null)log.event("RETRY","wait="+delay+"s / "+reason);
         retryAt=SystemClock.elapsedRealtime()+delay*1000L;
         screen=new Screen(false,"再試行待ち / "+reason,rx);
         delay=Math.min(delay*2,30);
@@ -189,6 +236,7 @@ public final class LinkService extends Service {
         unregisterReceiver(power);
         usb.destroy();
         if(session!=null) { session.cancel();session=null; }
+        end("サービス終了");
         screen=new Screen(false,"停止",Reception.EMPTY);
         super.onDestroy();
     }
@@ -207,7 +255,10 @@ public final class LinkService extends Service {
         private long firstByte;
         private String stage = "Bluetooth";
         private String lastStatus="ECU";
-        Session(String address) { super("jm23-rfcomm"); this.address=address; }
+        private final TrialLog recording;
+        Session(String address,TrialLog log) {
+            super("jm23-rfcomm"); this.address=address;this.recording=log;
+        }
         public boolean stopping() { return stopRequested.getCount()==0; }
         void cancel() {
             // Wake the polling delay and break Bluetooth I/O without interrupting
@@ -291,16 +342,15 @@ public final class LinkService extends Service {
         }
         @Override public void run() {
             String result="切断済み";
-            try (TrialLog log=new TrialLog(logs(LinkService.this))) {
-                try { runTrial(log); }
-                catch (Exception ex) {
-                    if (!stopping()) {
-                        result=stage+" / "+describe(ex);
-                        log.event("ERROR",stage+" "+ex);
-                    }
-                } finally { log.event("STOP",stopping()?"手動停止":result); }
-            } catch (Exception ex) { result="CSV / "+describe(ex); }
-            finally {
+            try {
+                runTrial(recording);
+            } catch(Exception ex) {
+                if(!stopping()) {
+                    result=stage+" / "+describe(ex);
+                    recording.event("ERROR",stage+" "+ex);
+                }
+            } finally {
+                recording.event("STOP",stopping()?"通信停止":result);
                 closeSocket();
                 timer.shutdownNow();
                 final String msg=result.replace('\r',' ').replace('\n',' ');

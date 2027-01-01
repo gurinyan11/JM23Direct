@@ -121,9 +121,8 @@ public class Bench {
         reject(rows(h.substring(0,74)+"FFFF"+h.substring(78,288))+"BUFFER FULL\r","範囲外");
         Fake fake=new Fake();
         File dir=Files.createTempDirectory("jm23-test-").toFile();
-        File file;
-        try (TrialLog log=new TrialLog(dir)){
-            file=log.file;
+        TrialLog capture=new TrialLog(dir,fake::nowMs,"test");
+        try (TrialLog log=capture){
             Protocol p=new Protocol(fake,log);
             p.initialize();
             ok(fake.tx.equals(Arrays.asList("ATZ","ATE0","ATL0","ATS0","ATH0","ATTP6","ATCAF1","ATCFC1","ATAL","ATSH7E0","ATCRA7E8")),"ELM initialization");
@@ -143,8 +142,11 @@ public class Bench {
             try {p.initialize(); throw new AssertionError("bad init");}
             catch(IOException expected) { ok(expected.getMessage().contains(fake.fail),"failed setup stops"); }
         }
+        File file=capture.file;
         List<String> lines=Files.readAllLines(file.toPath());
-        ok(lines.stream().allMatch(l->l.split(",",-1).length==17),"17 CSV fields");
+        ok(lines.stream().allMatch(l->l.split(",",-1).length==34),"34 CSV fields");
+        lines.replaceAll(l->String.join(",",Arrays.copyOf(l.split(",",-1),17)));
+        ok(lines.stream().allMatch(l->l.split(",",-1).length==17),"original ECU prefix");
         ok(lines.stream().anyMatch(l->l.contains(",RX,2100,")&&l.contains("\\r")&&l.contains(","+s.columns()+",")),"CSV raw + values");
         ok(lines.stream().anyMatch(l->l.contains(",INVALID,2100,")),"CSV rejection");
         ok(lines.stream().anyMatch(l->l.contains(",RX_PARTIAL,2100,") && l.contains("BUFFER FULL") && l.contains("143/146") && l.contains(","+s.columns()+",")),"partial log");
@@ -154,15 +156,15 @@ public class Bench {
                 l.endsWith(",,,,,,,,,30,150,")),"no stale CSV values");
         ok(lines.stream().anyMatch(l->l.contains(",RX,2100,") &&
                 l.endsWith(s.columns()+",30,150,360")),"valid interval includes invalid exchange");
-        File interrupted;
-        try (TrialLog log=new TrialLog(dir)) {
-            interrupted=log.file;
+        TrialLog test=new TrialLog(dir,fake::nowMs,"test");
+        try (TrialLog log=test) {
             log.event("START","test");
             Thread.currentThread().interrupt();
             log.event("STOP","手動停止");
         } finally {Thread.interrupted();}
+        File interrupted=test.file;
         lines=Files.readAllLines(interrupted.toPath());
-        ok(lines.size()==3 && lines.get(2).contains(",STOP,") && lines.get(2).contains("手動停止"),"STOP even with interrupt flag set");
+        ok(lines.size()==5 && lines.get(3).contains(",STOP,") && lines.get(3).contains("手動停止") && lines.get(4).contains(",SESSION_END,"),"STOP even with interrupt flag set");
         Files.delete(interrupted.toPath());
         Files.delete(file.toPath()); Files.delete(dir.toPath());
         System.out.println(n+" checks passed");
