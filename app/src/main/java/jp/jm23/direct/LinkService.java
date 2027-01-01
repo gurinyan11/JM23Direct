@@ -35,8 +35,9 @@ public final class LinkService extends Service {
     private TrialLog log,lastLog;
     private void begin(String reason) {
         if(log!=null)return;
+        Context app=getApplicationContext();
         log=new TrialLog(logs(this),SystemClock::elapsedRealtime,
-                reason+" / v"+BuildConfig.VERSION_NAME+" / API "+Build.VERSION.SDK_INT);
+                reason+" / v"+BuildConfig.VERSION_NAME+" / API "+Build.VERSION.SDK_INT,()->LogMirror.request(app));
         usb.history.session=log;
         log.event(ecuEnabled?"ENABLED":"DISABLED","ECU");
         for(SensorProfile p:usb.profiles)
@@ -63,7 +64,9 @@ public final class LinkService extends Service {
         return current.lost==0?null:"ログ欠落  "+current.lost+"件";
     }
     UsbHub usb;
-    private boolean wanted,ecuEnabled,sleeping,visible,foreground;
+    private boolean wanted,ecuEnabled,visible,foreground;
+    private final AccGate acc=new AccGate();
+    private long nextExport;
     private String address;
     private long retryAt;
     private int delay=5;
@@ -81,19 +84,14 @@ public final class LinkService extends Service {
             if(!wanted) return;
             String action=intent.getAction();
             if(action==null) return;
-            boolean off=action.endsWith(".ACCOFF");
-            if(sleeping==off) return;
-            sleeping=off;
-            if(!off)begin(action);
-            if(log!=null)log.mark("SYSTEM",off?"ACC_OFF":"RESUME",action);
-            if(off) {
+            if(action.endsWith(".ACCOFF")) {
+                if(!acc.off())return;
+                settings.edit().putBoolean("asleep",true).apply();
+                if(log!=null)log.mark("SYSTEM","ACC_OFF",action);
                 usb.stop();
                 haltEcu("ACC OFF");
                 end("ACC OFF");
-            } else {
-                retryAt=0;delay=5;
-                refresh();
-            }
+            } else acc.wake(SystemClock.elapsedRealtime(),action);
         }
     };
     @Override public void onCreate() {
@@ -108,27 +106,54 @@ public final class LinkService extends Service {
             usb.history.zero=new WitAngles.Zero(ref.getFloat("x",0),ref.getFloat("y",0));
         for(SensorProfile p:usb.profiles)
             if(!settings.getBoolean(p.label,true)) usb.enable(p,false);
-        if(wanted)begin("AUTO");
+        boolean recovering=settings.getBoolean("asleep",false);
+        acc.reset(wanted && recovering);
+        if(wanted && !recovering)begin("AUTO");
+        LogMirror.request(this);
+        nextExport=SystemClock.elapsedRealtime()+300000;
         IntentFilter f=new IntentFilter();
         for(String vendor:new String[]{"com.glsx.boot.","com.fyt.boot."}) {
             f.addAction(vendor+"ACCOFF");f.addAction(vendor+"ACCON");
         }
         f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33) registerReceiver(power,f,Context.RECEIVER_EXPORTED);
         else registerReceiver(power,f);
         main.postDelayed(monitor,1000);
     }
     private final Runnable monitor=new Runnable() {
-        public void run() { refresh(); main.postDelayed(this,1000); }
+        public void run() {
+            long now=SystemClock.elapsedRealtime();
+            String wake=acc.ready(now);
+            if(wanted && wake!=null) {
+                settings.edit().putBoolean("asleep",false).apply();
+                begin(wake);
+                log.mark("SYSTEM","RESUME",wake);
+                retryAt=0;delay=5;
+                LogMirror.request(LinkService.this);
+            }
+            if(now>=nextExport && !acc.asleep()) {
+                nextExport=now+300000;
+                if(LogMirror.state(LinkService.this).startsWith("再試行待ち"))LogMirror.request(LinkService.this);
+            }
+            refresh();
+            main.postDelayed(this,1000);
+        }
     };
     boolean running() { return wanted; }
     boolean ecuEnabled() { return ecuEnabled; }
     String address() { return address; }
-    void visible(boolean value) { visible=value; if(value) refresh(); }
+    void visible(boolean value) {
+        visible=value;
+        if(!visible)return;
+        if(wanted && acc.asleep() && getSystemService(PowerManager.class).isInteractive())
+            acc.wake(SystemClock.elapsedRealtime(),"ACTIVITY_RESUME");
+        refresh();
+    }
     void connectAll(boolean start) {
         wanted=start;
-        sleeping=false;
-        settings.edit().putBoolean("all",start).apply();
+        acc.reset(false);
+        settings.edit().putBoolean("asleep",false).putBoolean("all",start).apply();
         if(start) {
             begin("CONNECT");
             retryAt=0;delay=5;
@@ -176,7 +201,7 @@ public final class LinkService extends Service {
         }
     }
     private void refresh() {
-        if(!wanted || sleeping) return;
+        if(!wanted || acc.asleep()) return;
         usb.scan(visible);
         boolean granted=Build.VERSION.SDK_INT<31 ||
                 checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
@@ -357,8 +382,8 @@ public final class LinkService extends Service {
                 main.post(() -> {
                     if (session!=this) return;
                     session=null;
-                    if(!stopping() && wanted && ecuEnabled && !sleeping) failed(msg,rx);
-                    else screen=new Screen(false,sleeping?"ACC OFF":"停止",rx);
+                    if(!stopping() && wanted && ecuEnabled && !acc.asleep()) failed(msg,rx);
+                    else screen=new Screen(false,acc.asleep()?"ACC OFF":"停止",rx);
                 });
             }
         }

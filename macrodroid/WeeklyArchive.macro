@@ -1,0 +1,217 @@
+{
+  "macroExportVersion": 1,
+  "macro": {
+    "m_name": "JM23Direct Weekly Archive",
+    "m_GUID": 0,
+    "m_description": "Recipientに自分のGmailアドレスを設定。統合ログを初回と前回成功の7日後に圧縮。未送信優先、当日開始分除外。原本保持。",
+    "m_enabled": true,
+    "m_completed": true,
+    "m_triggerList": [
+      {
+        "m_classType": "BootTrigger",
+        "m_SIGUID": 0
+      },
+      {
+        "m_classType": "ScreenOnOffTrigger",
+        "m_SIGUID": 0,
+        "m_screenOn": true
+      },
+      {
+        "m_classType": "DataOnOffTrigger",
+        "m_SIGUID": 0,
+        "m_dataAvailable": true
+      },
+      {
+        "m_classType": "RegularIntervalTrigger",
+        "m_SIGUID": 0,
+        "m_seconds": 300
+      },
+      {
+        "m_classType": "IntentReceivedTrigger",
+        "m_SIGUID": 0,
+        "action": "com.glsx.boot.ACCON"
+      }
+    ],
+    "m_actionList": [
+      {
+        "m_classType": "IfConditionAction",
+        "m_SIGUID": 0,
+        "m_constraintList": [
+          {
+            "m_classType": "MacroDroidVariableConstraint",
+            "m_SIGUID": 0,
+            "m_variable": {
+              "m_name": "Recipient",
+              "m_type": 2,
+              "isLocalVar": true
+            },
+            "m_stringComparisonType": 0,
+            "m_stringEqual": true,
+            "enableRegex": true,
+            "m_stringValue": "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}$"
+          }
+        ]
+      },
+      {
+        "m_classType": "SetVariableAction",
+        "m_SIGUID": 0,
+        "m_variable": {
+          "m_name": "Archive",
+          "m_type": 2,
+          "isLocalVar": true
+        },
+        "m_newStringValue": ""
+      },
+      {
+        "m_classType": "SetVariableAction",
+        "m_SIGUID": 0,
+        "m_variable": {
+          "m_name": "Sent",
+          "m_type": 0,
+          "isLocalVar": true
+        },
+        "m_newBooleanValue": false
+      },
+      {
+        "m_classType": "ShellScriptAction",
+        "m_SIGUID": 0,
+        "m_script": "#!/system/bin/sh\n# stdout is either empty or a single verified attachment basename.\nset -eu\nbase=/storage/emulated/0/JM23_LOG\nout=$base/DIRECT_ARCHIVE\ncd \"$base/DIRECT\" || exit 1\nmkdir -p \"$out\"\nlimit=15728640\nhash_file() {\n    digest=$(sha256sum \"$1\") || return 1\n    printf '%s' \"${digest%% *}\"\n}\nfor path in \"$out\"/JM23Direct_*.tar.gz; do\n    [ -f \"$path\" ] || continue\n    [ ! -f \"$path.sent\" ] || continue\n    name=${path##*/}\n    printf '%s\\n' \"$name\" | grep -Eq '^JM23Direct_[0-9a-f]{64}\\.tar\\.gz$' || exit 1\n    [ -s \"$path.list\" ] && [ ! -L \"$path\" ] && [ \"$(wc -c < \"$path\")\" -le \"$limit\" ] || exit 1\n    sum=$(hash_file \"$path\")\n    [ \"$name\" = \"JM23Direct_$sum.tar.gz\" ] || { echo \"SHA256 mismatch\" >&2; exit 1; }\n    printf '%s' \"$name\"\n    exit 0\ndone\n\nnow=$(date +%s)\ntoday=$(date +%Y%m%d)\nif [ -f \"$out/last\" ] && [ ! -f \"$out/more\" ]; then\n    last=$(cat \"$out/last\")\n    case \"$last\" in ''|*[!0-9]*) exit 1;; esac\n    [ \"$now\" -ge \"$((last+604800))\" ] || exit 0\nfi\ntmp=$(mktemp -d \"$out/work.XXXXXX\")\ntrap 'rm -rf \"$tmp\"' EXIT\n: > \"$tmp/sent\"\nfor receipt in \"$out\"/JM23Direct_*.tar.gz.sent; do\n    [ -f \"$receipt\" ] || continue\n    cat \"$receipt\" >> \"$tmp/sent\"\ndone\n: > \"$tmp/list\"\nfor f in JM23_*_SESSION.csv JM23_*_RECOVERED.csv; do\n    [ -s \"$f\" ] && [ ! -L \"$f\" ] || continue\n    case \"$f\" in *[!a-zA-Z0-9_.]*) continue;; esac\n    printf '%s\\n' \"$f\" | grep -Eq '^JM23_[0-9]{8}_[0-9]{6}_[0-9]{3}(_[0-9]+)?_(SESSION|RECOVERED)\\.csv$' || continue\n    stamp=${f#JM23_}\n    [ \"${stamp%%_*}\" -lt \"$today\" ] || continue\n    if [ -f \"$out/$f.oversize\" ]; then\n        printf 'Over attachment limit: %s\\n' \"$f\" >&2\n        continue\n    fi\n    if grep -Fxq \"$f\" \"$tmp/sent\"; then continue; else [ \"$?\" = 1 ] || exit 1; fi\n    printf '%s\\n' \"$f\" >> \"$tmp/list\"\ndone\ntotal=$(wc -l < \"$tmp/list\")\nif [ \"$total\" -eq 0 ]; then\n    rm -f \"$out/more\"\n    exit 0\nfi\nn=$total\n[ \"$n\" -le 128 ] || n=128\nwhile :; do\n    head -n \"$n\" \"$tmp/list\" > \"$tmp/batch\"\n    set --\n    while IFS= read -r item; do set -- \"$@\" \"$item\"; done < \"$tmp/batch\"\n    [ \"$#\" -eq \"$n\" ] || exit 1\n    tar -cf \"$tmp/raw\" \"$@\"\n    gzip -c \"$tmp/raw\" > \"$tmp/pack\"\n    if [ \"$(wc -c < \"$tmp/pack\")\" -le \"$limit\" ]; then break; fi\n    if [ \"$n\" -eq 1 ]; then\n        echo \"Over attachment limit: $1\" >&2\n        touch \"$out/$1.oversize\"\n        tail -n +2 \"$tmp/list\" > \"$tmp/rest\"\n        mv \"$tmp/rest\" \"$tmp/list\"\n        total=$((total-1))\n        [ \"$total\" -gt 0 ] || exit 0\n        n=$total\n        [ \"$n\" -le 128 ] || n=128\n        continue\n    fi\n    n=$((n/2))\ndone\ngzip -dc \"$tmp/pack\" > \"$tmp/check\"\ncmp \"$tmp/raw\" \"$tmp/check\" >/dev/null\nsum=$(hash_file \"$tmp/pack\")\nname=\"JM23Direct_$sum.tar.gz\"\n[ ! -e \"$out/$name\" ] && [ ! -e \"$out/$name.sent\" ] || exit 1\nif [ \"$total\" -gt \"$n\" ]; then touch \"$out/more\"; else rm -f \"$out/more\"; fi\nmv \"$tmp/batch\" \"$out/$name.list\"\nmv \"$tmp/pack\" \"$out/$name\"\nprintf '%s' \"$name\"",
+        "m_nonRoot": true,
+        "blockNextAction": true,
+        "timeoutSeconds": 600,
+        "m_variableToSaveErrorResponse": {
+          "m_name": "Error",
+          "m_type": 2,
+          "isLocalVar": true
+        },
+        "m_variableToSaveResponse": {
+          "m_name": "Archive",
+          "m_type": 2,
+          "isLocalVar": true
+        }
+      },
+      {
+        "m_classType": "IfConditionAction",
+        "m_SIGUID": 0,
+        "m_constraintList": [
+          {
+            "m_classType": "MacroDroidVariableConstraint",
+            "m_SIGUID": 0,
+            "m_variable": {
+              "m_name": "Archive",
+              "m_type": 2,
+              "isLocalVar": true
+            },
+            "m_stringComparisonType": 0,
+            "m_stringEqual": true,
+            "enableRegex": true,
+            "m_stringValue": "^JM23Direct_[0-9a-f]{64}[.]tar[.]gz$",
+            "checkCase": true
+          }
+        ]
+      },
+      {
+        "m_classType": "SendEmailAction",
+        "m_SIGUID": 0,
+        "m_emailAddress": "{lv=Recipient}",
+        "m_subject": "[JM23Direct] Weekly Archive {lv=Archive}",
+        "m_body": "JM23 Direct 統合ログ。添付名の末尾64桁はSHA-256です。",
+        "m_attachmentPaths": [
+          "/storage/emulated/0/JM23_LOG/DIRECT_ARCHIVE/{lv=Archive}"
+        ],
+        "sendOption": 0,
+        "useHtml": false,
+        "blockNextAction": true,
+        "variable": {
+          "m_name": "Sent",
+          "m_type": 0,
+          "isLocalVar": true
+        }
+      },
+      {
+        "m_classType": "IfConditionAction",
+        "m_SIGUID": 0,
+        "m_constraintList": [
+          {
+            "m_classType": "MacroDroidVariableConstraint",
+            "m_SIGUID": 0,
+            "m_variable": {
+              "m_name": "Sent",
+              "m_type": 0,
+              "isLocalVar": true
+            },
+            "m_booleanValue": true
+          }
+        ]
+      },
+      {
+        "m_classType": "ShellScriptAction",
+        "m_SIGUID": 0,
+        "m_script": "#!/system/bin/sh\n# MacroDroid invokes this only after SendEmailAction reports success.\nset -eu\ncd /storage/emulated/0/JM23_LOG/DIRECT_ARCHIVE\nname='{lv=Archive}'\nprintf '%s\\n' \"$name\" | grep -Eq '^JM23Direct_[0-9a-f]{64}\\.tar\\.gz$' || exit 1\n[ -s \"$name.list\" ] && [ ! -e \"$name.sent\" ] || exit 1\ndigest=$(sha256sum \"$name\")\n[ \"$name\" = \"JM23Direct_${digest%% *}.tar.gz\" ] || exit 1\ntmp=$(mktemp ./success.XXXXXX)\ntrap 'rm -f \"$tmp\"' EXIT\ndate +%s > \"$tmp\"\nmv \"$tmp\" last\nmv \"$name.list\" \"$name.sent\"",
+        "m_nonRoot": true,
+        "blockNextAction": true,
+        "timeoutSeconds": 600,
+        "m_variableToSaveErrorResponse": {
+          "m_name": "Error",
+          "m_type": 2,
+          "isLocalVar": true
+        }
+      },
+      {
+        "m_classType": "EndIfAction",
+        "m_SIGUID": 0
+      },
+      {
+        "m_classType": "EndIfAction",
+        "m_SIGUID": 0
+      },
+      {
+        "m_classType": "EndIfAction",
+        "m_SIGUID": 0
+      }
+    ],
+    "m_constraintList": [
+      {
+        "m_classType": "MacroRunningConstraint",
+        "m_SIGUID": 0,
+        "option": 1
+      },
+      {
+        "m_classType": "LastRunTimeConstraint",
+        "m_SIGUID": 0,
+        "m_invoked": false,
+        "m_timePeriodSeconds": 60,
+        "checkThisMacro": true
+      }
+    ],
+    "localVariables": [
+      {
+        "m_name": "Recipient",
+        "m_type": 2,
+        "isLocalVar": true,
+        "m_stringValue": ""
+      },
+      {
+        "m_name": "Archive",
+        "m_type": 2,
+        "isLocalVar": true,
+        "m_stringValue": ""
+      },
+      {
+        "m_name": "Sent",
+        "m_type": 0,
+        "isLocalVar": true,
+        "m_booleanValue": false
+      },
+      {
+        "m_name": "Error",
+        "m_type": 2,
+        "isLocalVar": true,
+        "m_stringValue": ""
+      }
+    ]
+  },
+  "globalVariables": [],
+  "userIcons": null,
+  "aiFeedback": "Recipientは空欄です。自分のアドレスを設定し、Gmail連携とファイルアクセスを許可してください。送信済みの判定はGmailアクションの結果に依存します。"
+}

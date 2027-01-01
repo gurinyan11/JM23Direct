@@ -1,0 +1,74 @@
+{
+  "macroExportVersion": 1,
+  "macro": {
+    "m_name": "JM23Direct Auto Start",
+    "m_GUID": 0,
+    "m_description": "S8MSの起動・画面点灯・ACC ONで3秒後にDirectを表示。全切断の設定は維持。",
+    "m_enabled": true,
+    "m_completed": true,
+    "m_triggerList": [
+      {
+        "m_classType": "BootTrigger",
+        "m_SIGUID": 0
+      },
+      {
+        "m_classType": "ScreenOnOffTrigger",
+        "m_SIGUID": 0,
+        "m_screenOn": true
+      },
+      {
+        "m_classType": "IntentReceivedTrigger",
+        "m_SIGUID": 0,
+        "action": "com.glsx.boot.ACCON"
+      },
+      {
+        "m_classType": "IntentReceivedTrigger",
+        "m_SIGUID": 0,
+        "action": "com.fyt.boot.ACCON"
+      }
+    ],
+    "m_actionList": [
+      {
+        "m_classType": "PauseAction",
+        "m_SIGUID": 0,
+        "m_delayInSeconds": 3
+      },
+      {
+        "m_classType": "LaunchActivityAction",
+        "m_SIGUID": 0,
+        "m_packageToLaunch": "jp.jm23.direct",
+        "m_applicationName": "JM23 Direct",
+        "m_constraintList": [
+          {
+            "m_classType": "ScreenOnOffConstraint",
+            "m_SIGUID": 0,
+            "m_screenOn": true
+          },
+          {
+            "m_classType": "ActiveApplicationConstraint",
+            "m_SIGUID": 0,
+            "m_active": false,
+            "m_foreground": true,
+            "m_packageNameList": [
+              "jp.jm23.direct"
+            ],
+            "m_applicationNameList": [
+              "JM23 Direct"
+            ]
+          }
+        ]
+      }
+    ],
+    "m_constraintList": [
+      {
+        "m_classType": "MacroRunningConstraint",
+        "m_SIGUID": 0,
+        "option": 1
+      }
+    ],
+    "localVariables": []
+  },
+  "globalVariables": [],
+  "userIcons": null,
+  "aiFeedback": "S8MS専用。アプリの前面判定とバックグラウンドからの起動を許可してください。"
+}

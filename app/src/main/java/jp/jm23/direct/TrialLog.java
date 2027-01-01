@@ -28,7 +28,12 @@ final class TrialLog implements Closeable {
     volatile String error;
     volatile File file;
 
+    private final Runnable closed;
     TrialLog(File dir,LongSupplier clock,String detail) {
+        this(dir,clock,detail,()->{});
+    }
+    TrialLog(File dir,LongSupplier clock,String detail,Runnable closed) {
+        this.closed=closed;
         this.dir=dir;this.clock=clock;
         origin=clock.getAsLong();started=System.currentTimeMillis();
         mark("SYSTEM","SESSION_START",detail);
@@ -168,7 +173,7 @@ final class TrialLog implements Closeable {
             error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
         } finally {
             synchronized(this) {done=true;queue.clear();notifyAll();}
-            if(file!=null)OPEN.remove(file,this);
+            if(file!=null && OPEN.remove(file,this))closed.run();
         }
     }
     static void copy(InputStream in,OutputStream out,long limit) throws IOException {

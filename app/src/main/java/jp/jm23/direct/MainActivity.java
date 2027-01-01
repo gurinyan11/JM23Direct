@@ -11,13 +11,14 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
 
 public final class MainActivity extends Activity {
-    private static final int CONNECT=23, SAVE=24;
+    private static final int CONNECT=23, SAVE=24, STORAGE=25, TREE=26;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private Button link, logs, drive, tilt, language;
     private boolean japanese=true, showTilt;
@@ -266,11 +267,58 @@ public final class MainActivity extends Activity {
         }
         labels.add("未接続USBの許可・再判定");
         actions.add(()->{sensor.retry();if(!service.running()) note("全切断中です。接続を押してください");});
+        labels.add("統合ログ自動出力  "+LogMirror.state(this));
+        actions.add(this::mirrorMenu);
         labels.add("USB・TPMS履歴をCSV保存");
         actions.add(this::saveUsb);
         new AlertDialog.Builder(this).setTitle(service.running()?"機器管理":"機器管理（全切断中）")
                 .setItems(labels.toArray(new String[0]),(a,i)->{if(service!=null)actions.get(i).run();})
                 .setNegativeButton("閉じる",null).show();
+    }
+    private void mirrorMenu() {
+        boolean enabled=!LogMirror.target(this).isEmpty();
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("統合ログ自動出力")
+            .setMessage(LogMirror.state(this)+"\n内部共有ストレージ / "+LogMirror.PATH+
+                    "\n旧版を含む全ての終了済み統合CSVを複製します。記録中は終了後に出力します。"+
+                    "共有先は他のアプリも読み取れます。原本は残ります。")
+            .setPositiveButton(enabled?"再試行":"有効化",(d,w)->{
+                if(enabled)LogMirror.request(this);
+                else if(Build.VERSION.SDK_INT==29) {
+                    if(checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED)
+                        requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},STORAGE);
+                    else storageReady();
+                } else selectTree();
+            }).setNegativeButton("戻る",null);
+        if(enabled)b.setNeutralButton("自動出力を停止",(d,w)->LogMirror.set(this,""));
+        b.show();
+    }
+    private void storageReady() {
+        if(Environment.isExternalStorageLegacy() &&
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED)
+            LogMirror.set(this,LogMirror.DIRECT);
+        else selectTree();
+    }
+    private void selectTree() {
+        note("内部共有ストレージの "+LogMirror.PATH+" を作成・選択してください");
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION),TREE);
+        }catch(ActivityNotFoundException e){note("フォルダを選択できません");}
+    }
+    private void useTree(Uri tree) {
+        try {
+            if(tree==null || !"com.android.externalstorage.documents".equals(tree.getAuthority()) ||
+                    !DocumentsContract.isTreeUri(tree) ||
+                    !("primary:"+LogMirror.PATH).equals(DocumentsContract.getTreeDocumentId(tree))) {
+                note("選択先が違います。内部共有ストレージの "+LogMirror.PATH+" を選択してください");
+                return;
+            }
+            getContentResolver().takePersistableUriPermission(tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            LogMirror.set(this,tree.toString());
+            note("統合ログ自動出力 ON");
+        } catch(RuntimeException e){note("フォルダの権限取得失敗");}
     }
     private void saveUsb() {
         List<String> rows=sensor.history.snapshot();
@@ -322,6 +370,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int id,String[] keys,int[] results) {
         super.onRequestPermissionsResult(id,keys,results);
+        if(id==STORAGE){storageReady();return;}
         if (id==CONNECT) {
             if (allowed()) paired(); else blocked("「付近のデバイス」の許可が必要です");
         }
@@ -383,6 +432,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
+        if(code==TREE && result==RESULT_OK && data!=null)useTree(data.getData());
         if (code==SAVE && result==RESULT_OK && data!=null && data.getData()!=null && chosen!=null)
             export(chosen,data.getData());
     }

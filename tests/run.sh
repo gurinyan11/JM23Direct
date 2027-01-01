@@ -10,9 +10,11 @@ javac -encoding UTF-8 -d "$dir" \
     "$src/WitAngles.java" "$src/TpmsFrameParser.java" "$src/TpmsValueDecoder.java" \
     "$src/Tires.java" "$src/SensorProfile.java" "$src/UsbHistory.java" \
     "$panel/Caption.java" "$panel/Pose.java" "$panel/Truck.java" "$panel/Instruments.java" \
+    "$src/AccGate.java" "$src/SessionCopy.java" tests/AutoBench.java \
     tests/Bench.java tests/PanelBench.java tests/TiltBench.java tests/SensorBench.java tests/LogBench.java
 java -cp "$dir" jp.jm23.direct.Bench
 java -cp "$dir" jp.jm23.panel.PanelBench
 java -cp "$dir" jp.jm23.direct.TiltBench
 java -cp "$dir" jp.jm23.direct.SensorBench "$@"
 java -cp "$dir" jp.jm23.direct.LogBench
+java -cp "$dir" jp.jm23.direct.AutoBench "$dir"

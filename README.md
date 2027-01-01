@@ -1,6 +1,8 @@
-# JM23 Direct v0.1.5（統合ログ）
+# JM23 Direct v0.1.6（起動・ACC復帰・統合ログ自動回収）
 
-`feature/session-log` は v0.1.4（3d48893）の接続管理に、ECU・WT901C・TPMS共通の記録を追加しました。ECUの要求や換算、USB識別、燃料積算・ODO・旧アプリの保存データは変更していません。
+`feature/auto-archive` は v0.1.5（86ac80c）からの分岐です。MacroDroidによる起動と週次回収、ACC復帰待ち、終了した統合ログの共有フォルダへの自動複製を追加しました。ECU要求・換算、USB識別、燃料積算、ODO、旧アプリのデータは変更していません。
+
+[設定手順・マクロ・Drive保存](macrodroid/README.md) を参照してください。自動出力は初期OFFです。手動全切断と個別停止を優先します。実車での三系統同時受信、スリープ復帰、メール送信の検証は残っています。
 
 ## ログを取り出す
 
@@ -44,13 +46,13 @@ cd /storage/internal_new/project/JM23Direct &&
 export JAVA_HOME=/opt/java/jdk-17.0.20.1+1 &&
 export PATH="$JAVA_HOME/bin:$PATH" &&
 git fetch origin &&
-git checkout feature/session-log &&
-git pull --ff-only origin feature/session-log &&
+git checkout feature/auto-archive &&
+git pull --ff-only origin feature/auto-archive &&
 sh tests/run.sh &&
 ./gradlew :app:assembleDebug
 ```
 
-出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.5-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは6です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
+出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.6-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは7です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
 
 ## USB拡張とテスト
 
