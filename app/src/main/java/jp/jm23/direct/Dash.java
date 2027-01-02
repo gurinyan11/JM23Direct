@@ -65,10 +65,15 @@ final class Dash extends View {
         setContentDescription(tilt?"傾斜・TPMS。タップでUSB状態と水平設定":"エンジン・燃料。タップで通信状態");
         invalidate();
     }
-    void update(LinkService.Screen next) {
+    boolean update(LinkService.Screen next,boolean resumed) {
+        if(!resumed || !isShown()) return false;
         boolean ok=next.live();
-        if (screen==next && live==ok) return;
-        screen=next; live=ok; invalidate();
+        int speed=!tilt && ok?next.rx.sample.speed:0;
+        boolean changed=screen!=next || live!=ok;
+        screen=next; live=ok;
+        readings.advance(speed);
+        if(speed>0 || changed) invalidate();
+        return speed>0;
     }
     private void line(Canvas c,float x1,float y1,float x2,float y2) {
         ink.setStyle(Paint.Style.STROKE); ink.setStrokeWidth(Math.max(1,unit*1.35f));

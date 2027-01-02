@@ -21,9 +21,16 @@ public final class PanelBench implements Instruments.Ink {
     private final List<float[]> scaleLabels=new ArrayList<>();
     private int markers;
     private String status="";
+    private String rangeLabel;
+    private float dashX, truckY;
+    private int[] drivingPixels;
     public void line(float x,float y,float x2,float y2,float width,int color) {
         check(Math.min(x,x2)>=0 && Math.max(x,x2)<=1200 && Math.min(y,y2)>=0 && Math.max(y,y2)<=490);
         if(width==7 && color==Instruments.GOLD) markers++;
+        if(width==4 && color==Instruments.LINE) {
+            check(x>=470 && x2<=630 && y>=245 && y2<=348);
+            dashX=Math.max(dashX,x2);
+        }
         if(width==31.5f) {
             List<Stroke> strokes=(color>>>24)==0xff?cells:glows;
             strokes.add(new Stroke(x,y,x2,y2,color));
@@ -33,6 +40,10 @@ public final class PanelBench implements Instruments.Ink {
         }
     }
     public void text(String s,float x,float y,float size,int color,boolean italic) {
+        if(Caption.RANGE.ja.equals(s) || Caption.RANGE.en.equals(s)) {
+            check(x==550 && y-size*.7f>348 && y+size*.7f<402);
+            rangeLabel=s;
+        }
         if(color==Instruments.GOLD) status=s;
         if(size==17 && color==Instruments.DIM && s.matches("20|200|0|100")) {
             scaleLabels.add(new float[]{x,y,s.length()*size*.3f});
@@ -43,7 +54,10 @@ public final class PanelBench implements Instruments.Ink {
         glows.clear();
         ticks.clear();
         scaleLabels.clear();
+        dashX=truckY=0;
+        rangeLabel=null;
         panel.drive(d);
+        check(dashX>0 && truckY>0 && rangeLabel!=null);
         check(cells.size()==120 && glows.size()==mapLit+loadLit);
         check(ticks.size()==22 && scaleLabels.size()==4);
         int glowIndex=0, tickIndex=0;
@@ -85,11 +99,21 @@ public final class PanelBench implements Instruments.Ink {
     }
     private static boolean close(float a,float b) {return Math.abs(a-b)<.001f;}
     public void sprite(int[] p,int rev,int side,float cx,float cy,float size) {
+        if(cx==550) {
+            if(drivingPixels==null) drivingPixels=p;
+            check(p==drivingPixels && rev==1 && close(size,side*2.56f*.45f));
+            check(Math.abs(cy-250)<=1);
+            truckY=cy;
+        }
         for(int i=0;i<p.length;i++) if(p[i]!=0){
             int x=i%side, y=i/side;
             check(x>0 && x<side-1 && y>0 && y<side-1);
             float py=cy+size*(y-side/2)/side;
             check(py>0 && py<393);
+            if(cx==550) {
+                float px=cx+size*(x-side/2)/side;
+                check(px>460 && px<640 && py>175 && py<350);
+            }
         }
     }
     private static void check(boolean ok) {if(!ok)throw new AssertionError();}
@@ -106,8 +130,27 @@ public final class PanelBench implements Instruments.Ink {
         check(Instruments.control(2,true).equals("クローズドループ"));
         for(Caption key:Caption.values())check(!key.en.isEmpty() && !key.ja.isEmpty());
         panel.setJapanese(true);test.drive(panel,d,60,60);
+        check(test.rangeLabel.equals(Caption.RANGE.ja));
+        panel.setJapanese(false);
+        d.advance(0);
+        test.drive(panel,d,60,60);
+        check(test.rangeLabel.equals("RANGE") && test.dashX==630 && test.truckY==250);
+        d.advance(1);
+        test.drive(panel,d,60,60);
+        check(test.dashX==629 && test.truckY==251);
+        d.advance(50);
+        test.drive(panel,d,60,60);
+        check(test.dashX==623 && test.truckY==249);
+        d.advance(255);
+        test.drive(panel,d,60,60);
+        check(test.dashX==614);
+        d.advance(0);
+        test.drive(panel,d,60,60);
+        check(test.dashX==630 && test.truckY==250);
+        panel.setJapanese(true);
         Truck truck=new Truck();
         truck.render(0,0);
+        check(java.util.Arrays.equals(test.drivingPixels,truck.pixels));
         float baseline=truck.hub[3][1]-truck.hub[2][1];
         float front=truck.hub[1][1]-truck.hub[3][1];
         truck.render(10,0);
@@ -130,6 +173,9 @@ public final class PanelBench implements Instruments.Ink {
         }
         a.roll=179; a.pitch=-78;
         panel.tilt(a);
+        test.drive(panel,d,60,60);
+        truck.render(0,0);
+        check(java.util.Arrays.equals(test.drivingPixels,truck.pixels));
         System.out.println("PASS panel scales, state, wheel directions and 1681 poses");
     }
 }

@@ -15,6 +15,17 @@ public final class Instruments {
         public int map, load, intake, coolant, control;
         public double volts;
         public String range="---", economy="--.-", odo="------";
+        private int roadOffset, bounce;
+
+        public void advance(int speed) {
+            if(speed<=0) {
+                roadOffset=bounce=0;
+                return;
+            }
+            // Keep each step below half a dash interval to avoid apparent reversal.
+            roadOffset=(roadOffset+min(9,1+speed/10))%40;
+            bounce=bounce==1?-1:1;
+        }
     }
     public static final class Attitude {
         public Integer roll, pitch; // null means no measurement. Zero is a valid angle.
@@ -30,7 +41,7 @@ public final class Instruments {
     public void setJapanese(boolean value){japanese=value;}
     private String name(Caption key){return key.nameFor(japanese);}
     private final Ink g;
-    private Truck car;
+    private Truck car, drivingCar;
     public Instruments(Ink ink) {g=ink;}
     private void label(String s,float x,float y,float size) {g.text(s,x,y,size,WHITE,!japanese);}
     private void small(String s,float x,float y,float size) {g.text(s,x,y,size,DIM,false);}
@@ -95,6 +106,27 @@ public final class Instruments {
         digits(value,x-83,104,47,color);
         small(unit,x-83,152,19);
     }
+    private void road(int offset) {
+        // Clip both rows of dashes as they travel down and left.
+        for(int i=-1;i<4;i++) {
+            int start=40*i+offset;
+            int left=max(0,start), right=min(160,start+14);
+            if(left>=right) continue;
+            for(int y=325;y<=348;y+=23) {
+                g.line(630-right,y-80+right*.5f,630-left,y-80+left*.5f,4,LINE);
+            }
+        }
+    }
+    private void drivingTruck(Drive d) {
+        if(drivingCar==null) {
+            drivingCar=new Truck();
+            drivingCar.render(0,0);
+        }
+        road(d==null?0:d.roadOffset);
+        g.sprite(drivingCar.pixels,drivingCar.revision,Truck.SIZE,550,
+                250+(d==null?0:d.bounce),Truck.SIZE*2.56f*.45f);
+        label(name(RANGE),550,371,26);
+    }
     public void drive(Drive d) {
         boolean ok=d!=null;
         for(int x=200;x<=1000;x+=40) g.line(x,27,x,376,1,GRID);
@@ -109,10 +141,8 @@ public final class Instruments {
         small("20",191,287,17); small("200",982,37,17);
         small("0",221,379,17); small("100",982,137,17);
         // Open brackets echo the vacuum fluorescent cluster without enclosing gauges.
-        rule(590,174,710,174); rule(590,174,590,200);
         rule(964,338,964,309); rule(964,338,847,338);
-        label(name(RANGE),578,255,26);
-        g.line(536,228,585,228,4,ok?GREEN:LINE);
+        drivingTruck(d);
         digits(ok?d.range:"---",788,254,109,ok&&!d.range.contains("-")?BLUE:LINE);
         small("km",941,292,27);
         rule(32,402,1168,402);

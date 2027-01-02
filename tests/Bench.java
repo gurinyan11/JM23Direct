@@ -99,6 +99,9 @@ public class Bench {
         ok(!s.partial && s.receivedBytes==146 && s.status().contains("完全受信"),"complete status");
         Ecu.Sample a=Ecu.decode(clipped), b=Ecu.decode(odd);
         ok(a.partial && !a.halfByte && a.receivedBytes==144 && a.columns().equals(s.columns()),"144 bytes, partial");
+        Reception moving=Reception.EMPTY.next(a,100,40);
+        ok(moving.fresh(2599) && moving.sample.speed==s.speed && !moving.fresh(2600),
+                "partial speed expires at the same deadline as complete speed");
         ok(b.partial && b.halfByte && b.receivedBytes==143 && b.columns().equals(s.columns()),"143 bytes plus 1 nibble, partial");
         ok(b.status().contains("部分受信") && b.detail().contains("143/146"),"partial status");
         for(int digits=202;digits<292;digits++){

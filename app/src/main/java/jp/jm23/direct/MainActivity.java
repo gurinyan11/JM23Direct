@@ -68,9 +68,9 @@ public final class MainActivity extends Activity {
                 logs.setTextColor(issue==null?0xFFEAF8F6:0xFFFFBE56);
                 if(warn && issue!=null) note(issue);
             }
-            dash.update(s);
+            boolean moving=dash.update(s,resumed);
             if(showTilt) updateTilt();
-            ui.postDelayed(this,showTilt?100:250);
+            ui.postDelayed(this,showTilt || moving?100:250);
         }
     };
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
