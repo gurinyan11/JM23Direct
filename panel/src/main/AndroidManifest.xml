@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="JM23 Panel 0.2 DEMO" android:icon="@drawable/ic_panel" android:allowBackup="false"
+    <application android:label="JM23 Panel 0.3 DEMO" android:icon="@drawable/ic_panel" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="jp.jm23.panel.PreviewActivity" android:exported="true"
             android:screenOrientation="sensorLandscape">

@@ -25,7 +25,7 @@ public final class Instruments {
     static final int BLUE=0xff55dcff, CYAN=0xff69fff2, WHITE=0xffe4faff,
         DIM=0xff88aec2, GRID=0xff102644, LINE=0xff376784, OFF=0xff102a38,
         GREEN=0xff8ff56c, GOLD=0xffffbe56;
-    static final int BAR=21;
+    static final float BAR=21*1.5f;
     private boolean japanese;
     public void setJapanese(boolean value){japanese=value;}
     private String name(Caption key){return key.nameFor(japanese);}
@@ -75,13 +75,18 @@ public final class Instruments {
         float offset=channel*40;
         int lit=round(60*max(0,min(1,pct)));
         for(int i=0;i<60;i++){
-            float x=rampX(i),y=rampY(i)+offset;
-            float dx=rampX(i+1)-x,dy=rampY(i+1)-rampY(i);
-            if(i<lit) g.line(x,y,x+dx,y+dy,BAR+7,color&0xffffff|0x24000000);
-            g.line(x+dx*.08f,y+dy*.08f,x+dx*.92f,y+dy*.92f,BAR,i<lit?color:OFF);
+            float x=rampX(i), dx=rampX(i+1)-x;
+            float y=(rampY(i)+rampY(i+1))*.5f+offset;
+            if(i<lit) g.line(x,y,x+dx,y,BAR,color&0xffffff|0x24000000);
+            g.line(x+dx*.08f,y,x+dx*.92f,y,BAR,i<lit?color:OFF);
             if(i%6==0 || i==59){
                 float d=channel==0?-1:1;
-                rule(x,y+d*14,x,y+d*20);
+                float tickX=x+dx*.5f;
+                // Keep the endpoint ticks clear of the nearby scale labels.
+                if(channel==1 && i==0) tickX=x-2;
+                if(i==59) tickX=x+dx+19;
+                float tickY=y+d*(BAR*.5f+3);
+                rule(tickX,tickY,tickX,tickY+d*6);
             }
         }
     }

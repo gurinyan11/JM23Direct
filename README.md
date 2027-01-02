@@ -1,4 +1,8 @@
-# JM23 Direct v0.1.6（起動・ACC復帰・統合ログ自動回収）
+# JM23 Direct v0.1.7（走行画面のバー表示）
+
+`feature/vertical-bars` は v0.1.6（67621a6）からの分岐です。走行画面の吸気絶対圧と負荷率は縦長の長方形を階段状に並べ、水平部分を含めて各目盛りの高さを従来の1.5倍にしました。両端の温度バー、計測・通信、ログ、自動起動の動作は変えていません。[デモ v0.3](PANEL.md) でも同じ描画を確認できます。
+
+## v0.1.6 から引き継いだ機能
 
 `feature/auto-archive` は v0.1.5（86ac80c）からの分岐です。MacroDroidによる起動と週次回収、ACC復帰待ち、終了した統合ログの共有フォルダへの自動複製を追加しました。ECU要求・換算、USB識別、燃料積算、ODO、旧アプリのデータは変更していません。
 
@@ -46,13 +50,13 @@ cd /storage/internal_new/project/JM23Direct &&
 export JAVA_HOME=/opt/java/jdk-17.0.20.1+1 &&
 export PATH="$JAVA_HOME/bin:$PATH" &&
 git fetch origin &&
-git checkout feature/auto-archive &&
-git pull --ff-only origin feature/auto-archive &&
+git checkout feature/vertical-bars &&
+git pull --ff-only origin feature/vertical-bars &&
 sh tests/run.sh &&
 ./gradlew :app:assembleDebug
 ```
 
-出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.6-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは7です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
+出力先は `app/build/outputs/apk/debug/JM23Direct-v0.1.7-debug.apk`。アプリIDは `jp.jm23.direct`、versionCodeは8です。同じAndroidIDEの署名で更新します。署名が合わないときは既存アプリとログを残してください。
 
 ## USB拡張とテスト
 
